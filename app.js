@@ -78,11 +78,12 @@ function pintar(html) {
   $vista.focus({ preventScroll: true });
 }
 // Contraseña: apellido sin tildes ni espacios, en minúsculas, más el número de kart (ej. rodriguez314).
+// Quien no corre (mecánicos, coaches, Enzo) lleva "hess" en vez del número (ej. sotomayorhess).
 function claveSugerida(apellido, numero) {
   const base = String(apellido || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
   const n = String(numero || "").replace(/\D/g, "");
   if (!base) return "";
-  return base + (n || String(Math.floor(100 + Math.random() * 900)));
+  return base + (n || "hess");
 }
 const error = (e) => `<p class="error">${esc(e?.message || e)}</p>`;
 function pendientesSetup(t) {
@@ -582,7 +583,7 @@ async function vistaEquipo() {
       <div class="campo"><label for="m-numero">N° de kart (pilotos)</label><input id="m-numero" inputmode="numeric" placeholder="314"></div>
       <div class="campo"><label for="m-clave">Contraseña</label><input id="m-clave" required minlength="6" autocomplete="off"></div>
     </div><p style="margin-top:12px"><button type="submit">Agregar y dar acceso</button></p>
-    <p class="mute">La contraseña se arma sola con el apellido y el número de kart. Mándasela por WhatsApp.</p></form>
+    <p class="mute">La contraseña se arma sola: apellido + número de kart (pilotos) o apellido + hess (mecánicos y coaches). Mándasela por WhatsApp.</p></form>
     <h2>Pilotos</h2>
     <div class="scroll"><table><thead><tr><th>Nombre corto</th><th class="n">N°</th><th>Nombre</th><th>Categoría</th><th>Chasis</th><th>Nombre en el MyChron</th></tr></thead><tbody>
       ${ps.map((p) => `<tr><td>${esc(p.nombre_corto)}</td><td class="n">${esc(p.numero ?? "")}</td><td>${esc(p.nombre)}</td><td>${esc(p.categoria || "")}</td><td>${esc(p.chasis || "")}</td><td>${esc(p.nombre_logger || "")}</td></tr>`).join("")}
@@ -624,7 +625,7 @@ async function vistaEquipo() {
   };
   $vista.querySelectorAll("[data-clave]").forEach((b) => b.onclick = async () => {
     const propia = b.dataset.clave === estado.miembro.email;
-    const clave = prompt(propia ? "Tu contraseña nueva (mínimo 6 caracteres):" : `Contraseña para ${b.dataset.nombre} (apellido + número de kart, mínimo 6 caracteres):`, propia ? "" : claveSugerida(b.dataset.nombre.split(" ").slice(1).join(" ") || b.dataset.nombre, ""));
+    const clave = prompt(propia ? "Tu contraseña nueva (mínimo 6 caracteres):" : `Contraseña para ${b.dataset.nombre} (apellido + número de kart, o apellido + hess si no corre):`, propia ? "" : claveSugerida(b.dataset.nombre.split(" ").slice(1).join(" ") || b.dataset.nombre, ""));
     if (clave === null) return;
     if (clave.trim().length < 6) { aviso("Muy corta: mínimo 6 caracteres"); return; }
     const { error: er } = await sb.rpc("admin_dar_clave", { p_email: b.dataset.clave, p_clave: clave.trim() });
