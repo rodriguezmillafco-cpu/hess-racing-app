@@ -1,8 +1,17 @@
 // HESS Racing · app del equipo. Módulo 1: telemetría (subir, ver, comparar) y equipo.
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 
+// Si el link del correo trae un error (vencido, ya usado…), se guarda antes de que Supabase limpie la dirección.
+const errorDelLink = (() => {
+  const p = new URLSearchParams(location.hash.replace(/^#\/?/, "") + "&" + location.search.slice(1));
+  const cod = p.get("error_code"), desc = p.get("error_description");
+  if (!cod && !desc) return null;
+  if (cod === "otp_expired") return "El link venció o ya se usó. Pide uno nuevo.";
+  return "El link no funcionó: " + (desc || cod).replace(/\+/g, " ");
+})();
+// Flujo "implicit": el link sirve aunque se abra en otro navegador que el que pidió el acceso.
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-  auth: { persistSession: true, detectSessionInUrl: true, flowType: "pkce" },
+  auth: { persistSession: true, detectSessionInUrl: true, flowType: "implicit" },
 });
 const $vista = document.getElementById("vista");
 const estado = { sesion: null, miembro: undefined, pilotos: null };
@@ -140,17 +149,18 @@ function vistaEntrar() {
   document.getElementById("nav").hidden = true;
   pintar(`<section class="entrar">
     <h1>Entrar</h1>
-    <p class="mute">Escribe tu correo. Te llega un correo con un link y un código de 6 dígitos.</p>
+    <p class="mute">Escribe tu correo. Te llega un correo para entrar: toca el link, o escribe aquí el código si el correo trae uno.</p>
+    ${errorDelLink ? error(errorDelLink) : ""}
     <form id="f-correo" class="tarjeta">
       <label for="correo">Correo</label>
       <input id="correo" type="email" autocomplete="email" required inputmode="email">
       <p style="margin-top:12px"><button type="submit">Enviar acceso</button></p>
     </form>
     <form id="f-codigo" class="tarjeta" hidden>
-      <label for="codigo">Código del correo</label>
+      <label for="codigo">Código del correo (si trae uno)</label>
       <input id="codigo" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required>
       <p style="margin-top:12px"><button type="submit">Entrar</button></p>
-      <p class="mute">También puedes abrir el link del correo en este mismo navegador.</p>
+      <p class="mute">Si el correo solo trae un link, tócalo y vuelves aquí ya dentro.</p>
     </form>
     <div id="msg-entrar"></div>
   </section>`);
@@ -578,6 +588,6 @@ sb.auth.onAuthStateChange((evento, sesion) => {
 (async () => {
   const { data } = await sb.auth.getSession();
   estado.sesion = data.session;
-  if (location.search.includes("code=")) history.replaceState(null, "", location.pathname + location.hash);
+  if (/access_token=|error_code=|error=|code=/.test(location.hash + location.search)) history.replaceState(null, "", location.pathname + "#/tandas");
   render();
 })();
