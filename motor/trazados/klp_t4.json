@@ -1,0 +1,26 @@
+{
+  "circuito": "KLP",
+  "trazado": "T-4",
+  "largo_ref_m": 1772.6,
+  "meta": {"lat": -33.5597, "lon": -71.2199, "alt_m": 168},
+  "fuente": "docs/PROYECTO.md secciones 6.2 y 6.3. Referencia: mejor vuelta F. Rodriguez, 1 Oct 2026, 183 V5. Heurística no validada.",
+  "tramos_m": [0, 54, 136, 186, 252, 343, 409, 520, 590, 808, 979, 1056, 1211, 1462, 1653, 1772.6],
+  "nota_ventanas": "ventana_m es donde se busca el apex: velocidad mínima mientras |LatAcc| > 0.8 g con el signo del giro. El signo de giro se verificó con 183 V5, 182 V3, 177 V6 y 176 V4 (las 14 curvas, ambos loggers): LatAcc negativa = izquierda.",
+  "curvas": [
+    {"n": 1,  "apex_m": 108,  "ventana_m": [80, 136],    "giro": "Der", "tipo": "Frenada más fuerte",            "frenada_m": 60,   "apex_obj_kmh": [69, 71]},
+    {"n": 2,  "apex_m": 169,  "ventana_m": [145, 186],   "giro": "Der", "tipo": "Frenada",                       "frenada_m": 140,  "apex_obj_kmh": [47, 49]},
+    {"n": 3,  "apex_m": 190,  "ventana_m": [176, 240],   "giro": "Izq", "tipo": "Fluida",                        "frenada_m": null, "apex_obj_kmh": [58, 60]},
+    {"n": 4,  "apex_m": 284,  "ventana_m": [260, 320],   "giro": "Izq", "tipo": "Frenada suave",                 "frenada_m": 256,  "apex_obj_kmh": [70, 74]},
+    {"n": 5,  "apex_m": 381,  "ventana_m": [355, 409],   "giro": "Izq", "tipo": "Frenada",                       "frenada_m": 347,  "apex_obj_kmh": [49, 51]},
+    {"n": 6,  "apex_m": 435,  "ventana_m": [415, 480],   "giro": "Der", "tipo": "Fluida",                        "frenada_m": null, "apex_obj_kmh": [55, 57]},
+    {"n": 7,  "apex_m": 567,  "ventana_m": [540, 590],   "giro": "Izq", "tipo": "Frenada, enlaza con 8",         "frenada_m": 524,  "apex_obj_kmh": [41, 43]},
+    {"n": 8,  "apex_m": 585,  "ventana_m": [575, 760],   "giro": "Der", "tipo": "Fluida larga, enlace de 7",     "frenada_m": null, "apex_obj_kmh": [50, 53]},
+    {"n": 9,  "apex_m": 868,  "ventana_m": [835, 905],   "giro": "Izq", "tipo": "Horquilla de radio abierto",    "frenada_m": 817,  "apex_obj_kmh": [90, 92]},
+    {"n": 10, "apex_m": 1034, "ventana_m": [1000, 1056], "giro": "Izq", "tipo": "Frenada",                       "frenada_m": 985,  "apex_obj_kmh": [69, 71]},
+    {"n": 11, "apex_m": 1080, "ventana_m": [1060, 1120], "giro": "Der", "tipo": "Frenada leve o solo levantar",  "frenada_m": 1062, "apex_obj_kmh": [64, 66]},
+    {"n": 12, "apex_m": 1265, "ventana_m": [1235, 1300], "giro": "Der", "tipo": "Segunda frenada más fuerte",    "frenada_m": 1217, "apex_obj_kmh": [49, 51]},
+    {"n": 13, "apex_m": 1507, "ventana_m": [1480, 1540], "giro": "Der", "tipo": "Rápida, frenada leve",          "frenada_m": 1470, "apex_obj_kmh": [103, 105]},
+    {"n": 14, "apex_m": 1710, "ventana_m": [1680, 1740], "giro": "Der", "tipo": "Última antes de meta",          "frenada_m": 1660, "apex_obj_kmh": [93, 95]}
+  ],
+  "enlaces": [[7, 8]]
+}

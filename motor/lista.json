@@ -1,0 +1,14 @@
+[
+ "hess_telemetria/__init__.py",
+ "hess_telemetria/align.py",
+ "hess_telemetria/compare.py",
+ "hess_telemetria/engine.py",
+ "hess_telemetria/laps.py",
+ "hess_telemetria/metrics.py",
+ "hess_telemetria/parser.py",
+ "hess_telemetria/puente.py",
+ "hess_telemetria/setup_tanda.py",
+ "hess_telemetria/track.py",
+ "hess_telemetria/util.py",
+ "trazados/klp_t4.json"
+]

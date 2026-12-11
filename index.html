@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HESS Racing</title>
+<meta name="description" content="App del equipo HESS Racing: telemetría AiM MyChron, setup por tanda y comparación de pilotos.">
+<meta name="theme-color" content="#162d66">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HESS Racing">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icono-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="#/tandas" aria-label="Inicio"><img src="icono-192.png" alt=""><span>HESS Racing</span></a>
+  <nav id="nav" hidden>
+    <a href="#/tandas">Tandas</a>
+    <a href="#/subir">Subir</a>
+    <a href="#/versus">Comparar</a>
+    <a href="#/equipo" id="nav-equipo" hidden>Equipo</a>
+    <button id="salir" class="link" type="button">Salir</button>
+  </nav>
+</header>
+<main id="vista" tabindex="-1"><p class="cargando">Cargando…</p></main>
+<div id="aviso" role="status" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
