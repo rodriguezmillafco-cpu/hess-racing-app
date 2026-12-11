@@ -1396,7 +1396,7 @@ const FOTOS_GALERIA = [
   ["podio-rmc-2025", "Podio del Rotax Max Challenge Chile 2025"],
   ["podio-super-master", "Fernando Guzzi gana la DD2 Super Master con HESS · Sudamericano 2024"],
   ["pasaje-sarno-2024", "Eduardo Ávila gana la DD2 Master y su pasaje a Sarno · Sudamericano 2024"],
-  ["podio-sudamericano-2024", "Victoria de HESS en Master Max · Sudamericano 2024"],
+  ["podio-sudamericano-2024", "Rafael Ovando gana la Master Max con HESS · Sudamericano 2024"],
   ["pasajes-sarno-box", "Dos pasajes a la Grand Final de Sarno, celebración en el box"],
   ["coach-piloto", "Antes de salir a pista"], ["314-retrato", "El 314"], ["314-caballete", "Revisión en el caballete"],
   ["copa-praga", "Copa en la época Praga"], ["epoca-praga", "El equipo en la época Praga"], ["box-314-praga", "El 314 en la época Praga"],
