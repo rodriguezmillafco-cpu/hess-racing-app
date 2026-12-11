@@ -77,7 +77,7 @@ function pintar(html) {
   $vista.innerHTML = html;
   $vista.focus({ preventScroll: true });
 }
-// Contraseña temporal: apellido sin tildes ni espacios, en minúsculas, más el número de kart (ej. rodriguez314).
+// Contraseña: apellido sin tildes ni espacios, en minúsculas, más el número de kart (ej. rodriguez314).
 function claveSugerida(apellido, numero) {
   const base = String(apellido || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
   const n = String(numero || "").replace(/\D/g, "");
@@ -222,10 +222,10 @@ function vistaClave(obligatoria) {
     <h1>${obligatoria ? "Elige tu contraseña" : "Mi cuenta"}</h1>
     <p class="mute">${obligatoria ? "Entraste con una contraseña temporal. Elige una tuya para seguir." : `Entraste como <strong>${esc(estado.sesion.user.email)}</strong>.`}</p>
     <form id="f-nueva" class="tarjeta">
-      <label for="nueva">Contraseña nueva (mínimo 8 caracteres)</label>
-      <input id="nueva" type="password" autocomplete="new-password" minlength="8" required>
+      <label for="nueva">Contraseña nueva (mínimo 6 caracteres)</label>
+      <input id="nueva" type="password" autocomplete="new-password" minlength="6" required>
       <label for="nueva2" style="margin-top:12px">Repítela</label>
-      <input id="nueva2" type="password" autocomplete="new-password" minlength="8" required>
+      <input id="nueva2" type="password" autocomplete="new-password" minlength="6" required>
       <p style="margin-top:12px"><button type="submit">Guardar contraseña</button></p>
     </form>
     <div id="msg-clave"></div>
@@ -571,7 +571,7 @@ async function vistaEquipo() {
     <h2>Quién puede entrar</h2>
     <div class="scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Activo</th><th>Contraseña</th></tr></thead><tbody>
       ${ms.map((m) => `<tr><td>${esc(m.nombre)}</td><td>${esc(m.email)}</td><td>${esc(m.rol)}</td><td><input type="checkbox" data-email="${esc(m.email)}" ${m.activo ? "checked" : ""} ${m.email === estado.miembro.email ? "disabled" : ""} aria-label="Activo"></td>
-        <td class="nw">${m.debe_cambiar_clave ? '<span class="chip">temporal</span> ' : ""}<button class="link" type="button" data-clave="${esc(m.email)}" data-nombre="${esc(m.nombre)}">Dar contraseña</button></td></tr>`).join("")}
+        <td class="nw"><button class="link" type="button" data-clave="${esc(m.email)}" data-nombre="${esc(m.nombre)}">Dar contraseña</button></td></tr>`).join("")}
     </tbody></table></div>
     <div id="clave-dada"></div>
     <form id="f-miembro" class="tarjeta suave" style="margin-top:12px"><h3>Agregar persona</h3><div class="campos">
@@ -580,9 +580,9 @@ async function vistaEquipo() {
       <div class="campo"><label for="m-rol">Rol</label><select id="m-rol"><option value="mecanico">Mecánico (sube y ve)</option><option value="piloto">Piloto (sube y ve)</option><option value="admin">Administrador (además borra y publica)</option></select></div>
       <div class="campo"><label for="m-apellido">Apellido</label><input id="m-apellido" placeholder="Rodríguez"></div>
       <div class="campo"><label for="m-numero">N° de kart (pilotos)</label><input id="m-numero" inputmode="numeric" placeholder="314"></div>
-      <div class="campo"><label for="m-clave">Contraseña temporal</label><input id="m-clave" required minlength="6" autocomplete="off"></div>
+      <div class="campo"><label for="m-clave">Contraseña</label><input id="m-clave" required minlength="6" autocomplete="off"></div>
     </div><p style="margin-top:12px"><button type="submit">Agregar y dar acceso</button></p>
-    <p class="mute">La contraseña temporal se arma con el apellido y el número de kart. Mándasela por WhatsApp: la app le pide cambiarla la primera vez que entra.</p></form>
+    <p class="mute">La contraseña se arma sola con el apellido y el número de kart. Mándasela por WhatsApp.</p></form>
     <h2>Pilotos</h2>
     <div class="scroll"><table><thead><tr><th>Nombre corto</th><th class="n">N°</th><th>Nombre</th><th>Categoría</th><th>Chasis</th><th>Nombre en el MyChron</th></tr></thead><tbody>
       ${ps.map((p) => `<tr><td>${esc(p.nombre_corto)}</td><td class="n">${esc(p.numero ?? "")}</td><td>${esc(p.nombre)}</td><td>${esc(p.categoria || "")}</td><td>${esc(p.chasis || "")}</td><td>${esc(p.nombre_logger || "")}</td></tr>`).join("")}
@@ -607,14 +607,14 @@ async function vistaEquipo() {
   $clave.oninput = () => ($clave.dataset.tocada = "1");
   const mostrarClave = (nombre, email, clave) => {
     document.getElementById("clave-dada").innerHTML = `<div class="tarjeta" style="margin-top:12px"><p><strong>${esc(nombre)}</strong> ya puede entrar.</p>
-      <p>Correo: <strong>${esc(email)}</strong><br>Contraseña temporal: <strong class="num">${esc(clave)}</strong></p>
-      <p class="mute">Mándasela por WhatsApp. La primera vez que entre, la app le pide elegir una propia.</p></div>`;
+      <p>Correo: <strong>${esc(email)}</strong><br>Contraseña: <strong class="num">${esc(clave)}</strong></p>
+      <p class="mute">Mándasela por WhatsApp.</p></div>`;
   };
   document.getElementById("f-miembro").onsubmit = async (e) => {
     e.preventDefault();
     const fila = { nombre: document.getElementById("m-nombre").value.trim(), email: document.getElementById("m-email").value.trim().toLowerCase(), rol: document.getElementById("m-rol").value };
     const clave = $clave.value.trim();
-    if (clave.length < 6) { aviso("La contraseña temporal necesita al menos 6 caracteres"); return; }
+    if (clave.length < 6) { aviso("La contraseña necesita al menos 6 caracteres"); return; }
     const { error: er } = await sb.from("miembros").insert(fila);
     if (er && er.code !== "23505") { aviso(er.message); return; }
     const { error: er2 } = await sb.rpc("admin_dar_clave", { p_email: fila.email, p_clave: clave });
@@ -624,9 +624,9 @@ async function vistaEquipo() {
   };
   $vista.querySelectorAll("[data-clave]").forEach((b) => b.onclick = async () => {
     const propia = b.dataset.clave === estado.miembro.email;
-    const clave = prompt(propia ? "Tu contraseña nueva (mínimo 8 caracteres):" : `Contraseña temporal para ${b.dataset.nombre} (mínimo 6 caracteres):`, propia ? "" : claveSugerida(b.dataset.nombre.split(" ").slice(1).join(" ") || b.dataset.nombre, ""));
+    const clave = prompt(propia ? "Tu contraseña nueva (mínimo 6 caracteres):" : `Contraseña para ${b.dataset.nombre} (apellido + número de kart, mínimo 6 caracteres):`, propia ? "" : claveSugerida(b.dataset.nombre.split(" ").slice(1).join(" ") || b.dataset.nombre, ""));
     if (clave === null) return;
-    if (clave.trim().length < (propia ? 8 : 6)) { aviso("Muy corta"); return; }
+    if (clave.trim().length < 6) { aviso("Muy corta: mínimo 6 caracteres"); return; }
     const { error: er } = await sb.rpc("admin_dar_clave", { p_email: b.dataset.clave, p_clave: clave.trim() });
     if (er) { aviso(er.message); return; }
     await vistaEquipo();
@@ -649,7 +649,6 @@ async function render() {
     estado.miembro = data || null;
   }
   if (!estado.miembro) return vistaNoAutorizado();
-  if (estado.miembro.debe_cambiar_clave) return vistaClave(true);
   const r = ruta();
   document.getElementById("nav").hidden = false;
   document.getElementById("nav-equipo").hidden = estado.miembro.rol !== "admin";
