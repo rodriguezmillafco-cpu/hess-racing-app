@@ -93,6 +93,40 @@ ul.items{list-style:none;margin:0;padding:0}
 .item-bts .b-falla[aria-pressed=true]{background:var(--mal);border-color:var(--mal);color:#fff}
 @media (prefers-color-scheme:dark){.item-bts button:not([aria-pressed=true]){background:var(--bg);color:var(--mute);border-color:var(--line)}.item-bts [aria-pressed=true]{color:#0c1530}}
 code{font-size:14px;background:var(--soft);padding:1px 5px;border-radius:4px}
+/* Setup por piloto */
+.pils{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px;margin-top:12px}
+.pil{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-left:6px solid var(--acc);border-radius:10px;padding:12px 14px;text-decoration:none}
+.pil:hover{background:var(--soft)}
+.pil b{font:800 23px "Barlow Condensed",sans-serif}
+.pil .chips{display:flex;flex-wrap:wrap;gap:5px}
+.pil small{color:var(--mute);font-size:14px}
+.tabs{display:flex;gap:4px;margin:10px 0 14px;border-bottom:2px solid var(--line);overflow-x:auto}
+.tabs a{padding:8px 12px;font-weight:600;color:var(--mute);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-2px;white-space:nowrap}
+.tabs a[aria-current=page]{color:var(--ink);border-bottom-color:var(--acc)}
+.campos-ver{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr));gap:4px 16px}
+.campo-ver{border-bottom:1px solid var(--line);padding:6px 0}
+.campo-ver>span{display:block;font-size:13px;color:var(--mute)}
+.campo-ver b{font-variant-numeric:tabular-nums}
+.campo-ver p{margin:0;white-space:pre-wrap}
+.campo-ver.ancho,.campo.ancho2{grid-column:1/-1}
+.ruedas-ver{display:grid;grid-template-columns:repeat(2,minmax(0,7rem));gap:2px 16px;font-weight:700;font-variant-numeric:tabular-nums}
+.ruedas-ver small{color:var(--mute);font-weight:600;margin-right:4px}
+.seg{display:flex;gap:6px;max-width:28rem}
+.seg button{flex:1;padding:0 6px;justify-content:center;background:var(--bg);color:var(--ink);border:2px solid var(--line);font-size:18px}
+.seg button[aria-pressed=true]{background:var(--n);border-color:var(--n);color:var(--y)}
+@media (prefers-color-scheme:dark){.seg button:not([aria-pressed=true]){background:var(--bg);color:var(--ink);border-color:var(--line)}.seg button[aria-pressed=true]{background:var(--y);border-color:var(--y);color:var(--n)}}
+.seg-ley{display:flex;justify-content:space-between;max-width:28rem;font-size:13px;color:var(--mute);margin-top:2px}
+.paso{display:flex;gap:6px;align-items:center;max-width:16rem}
+.paso button{min-width:48px;justify-content:center;padding:0;font-size:22px}
+.paso input{text-align:center;font-variant-numeric:tabular-nums}
+.hist{list-style:none;margin:0;padding:0}
+.hist li{padding:9px 0;border-bottom:1px solid var(--line)}
+.guar h3{margin:0}
+.guar .dif{background:var(--soft);border-radius:6px;padding:6px 10px;font-size:15px}
+.desde{background:color-mix(in srgb,var(--y) 30%,transparent);border-radius:8px;padding:8px 10px;margin:12px 0 0}
+.guardar-ficha{display:flex;gap:8px;align-items:flex-start;font-weight:400;font-size:15px;margin-top:10px}
+.guardar-ficha input{width:22px;min-height:22px;height:22px;flex:none;margin-top:1px}
+.guardar-ficha small{display:block;font-size:14px}
 @media (max-width:640px){
   .barra{position:static;gap:6px}
   nav{width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -6px}
