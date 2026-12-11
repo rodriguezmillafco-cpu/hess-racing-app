@@ -77,6 +77,13 @@ function pintar(html) {
   $vista.innerHTML = html;
   $vista.focus({ preventScroll: true });
 }
+// Contraseña temporal: apellido sin tildes ni espacios, en minúsculas, más el número de kart (ej. rodriguez314).
+function claveSugerida(apellido, numero) {
+  const base = String(apellido || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+  const n = String(numero || "").replace(/\D/g, "");
+  if (!base) return "";
+  return base + (n || String(Math.floor(100 + Math.random() * 900)));
+}
 const error = (e) => `<p class="error">${esc(e?.message || e)}</p>`;
 function pendientesSetup(t) {
   const nr = new Set(t.no_registrado || []);
@@ -169,39 +176,76 @@ function vistaEntrar() {
   document.getElementById("nav").hidden = true;
   pintar(`<section class="entrar">
     <h1>Entrar</h1>
-    <p class="mute">Escribe tu correo. Te llega un correo para entrar: toca el link, o escribe aquí el código si el correo trae uno.</p>
     ${errorDelLink ? error(errorDelLink) : ""}
-    <form id="f-correo" class="tarjeta">
+    <form id="f-clave" class="tarjeta">
       <label for="correo">Correo</label>
-      <input id="correo" type="email" autocomplete="email" required inputmode="email">
-      <p style="margin-top:12px"><button type="submit">Enviar acceso</button></p>
-    </form>
-    <form id="f-codigo" class="tarjeta" hidden>
-      <label for="codigo">Código del correo (si trae uno)</label>
-      <input id="codigo" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required>
+      <input id="correo" type="email" autocomplete="username" required inputmode="email" autocapitalize="off">
+      <label for="clave" style="margin-top:12px">Contraseña</label>
+      <input id="clave" type="password" autocomplete="current-password" required>
       <p style="margin-top:12px"><button type="submit">Entrar</button></p>
-      <p class="mute">Si el correo solo trae un link, tócalo y vuelves aquí ya dentro.</p>
+      <p class="mute">¿No tienes contraseña o la olvidaste? Pídele a un administrador del equipo que te dé una nueva.</p>
     </form>
     <div id="msg-entrar"></div>
+    <details class="mute"><summary>Entrar con un link al correo</summary>
+      <form id="f-correo" style="margin-top:8px">
+        <label for="correo2">Correo</label>
+        <input id="correo2" type="email" autocomplete="email" required inputmode="email" autocapitalize="off">
+        <p style="margin-top:12px"><button class="sec" type="submit">Enviar link</button></p>
+      </form>
+    </details>
   </section>`);
   const msg = document.getElementById("msg-entrar");
-  let correo = "";
+  document.getElementById("f-clave").onsubmit = async (e) => {
+    e.preventDefault();
+    const b = e.submitter; b.disabled = true;
+    const { error: er } = await sb.auth.signInWithPassword({
+      email: document.getElementById("correo").value.trim().toLowerCase(),
+      password: document.getElementById("clave").value,
+    });
+    b.disabled = false;
+    if (er) msg.innerHTML = error(/invalid/i.test(er.message) ? "Correo o contraseña incorrectos." : er.message);
+  };
   document.getElementById("f-correo").onsubmit = async (e) => {
     e.preventDefault();
-    correo = document.getElementById("correo").value.trim().toLowerCase();
+    const correo = document.getElementById("correo2").value.trim().toLowerCase();
     const b = e.submitter; b.disabled = true;
-    const { error: er } = await sb.auth.signInWithOtp({ email: correo, options: { emailRedirectTo: location.origin + location.pathname } });
+    const { error: er } = await sb.auth.signInWithOtp({ email: correo, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
     b.disabled = false;
-    if (er) { msg.innerHTML = error(er); return; }
-    document.getElementById("f-codigo").hidden = false;
-    msg.innerHTML = `<p>Listo. Revisa ${esc(correo)} (y la carpeta de spam).</p>`;
-    document.getElementById("codigo").focus();
+    msg.innerHTML = er ? error(/rate limit/i.test(er.message) ? "Se mandaron demasiados correos. Espera una hora o entra con contraseña." : er.message)
+                       : `<p>Listo. Revisa ${esc(correo)} y toca el link.</p>`;
   };
-  document.getElementById("f-codigo").onsubmit = async (e) => {
+}
+// Primera entrada con contraseña temporal, o desde "Mi cuenta".
+function vistaClave(obligatoria) {
+  document.getElementById("nav").hidden = obligatoria;
+  pintar(`<section class="entrar">
+    <h1>${obligatoria ? "Elige tu contraseña" : "Mi cuenta"}</h1>
+    <p class="mute">${obligatoria ? "Entraste con una contraseña temporal. Elige una tuya para seguir." : `Entraste como <strong>${esc(estado.sesion.user.email)}</strong>.`}</p>
+    <form id="f-nueva" class="tarjeta">
+      <label for="nueva">Contraseña nueva (mínimo 8 caracteres)</label>
+      <input id="nueva" type="password" autocomplete="new-password" minlength="8" required>
+      <label for="nueva2" style="margin-top:12px">Repítela</label>
+      <input id="nueva2" type="password" autocomplete="new-password" minlength="8" required>
+      <p style="margin-top:12px"><button type="submit">Guardar contraseña</button></p>
+    </form>
+    <div id="msg-clave"></div>
+    <p><button class="sec" id="salir3" type="button">Salir</button></p>
+  </section>`);
+  document.getElementById("salir3").onclick = () => sb.auth.signOut();
+  document.getElementById("f-nueva").onsubmit = async (e) => {
     e.preventDefault();
-    const token = document.getElementById("codigo").value.trim();
-    const { error: er } = await sb.auth.verifyOtp({ email: correo, token, type: "email" });
-    if (er) msg.innerHTML = error("Código incorrecto o vencido. Pide uno nuevo.");
+    const msg = document.getElementById("msg-clave");
+    const a = document.getElementById("nueva").value, b2 = document.getElementById("nueva2").value;
+    if (a !== b2) { msg.innerHTML = error("Las dos contraseñas no son iguales."); return; }
+    const b = e.submitter; b.disabled = true;
+    const { error: er } = await sb.auth.updateUser({ password: a });
+    if (er) { b.disabled = false; msg.innerHTML = error(/different/i.test(er.message) ? "Tiene que ser distinta de la temporal." : er.message); return; }
+    await sb.rpc("clave_cambiada");
+    estado.miembro.debe_cambiar_clave = false;
+    aviso("Contraseña guardada");
+    if (!obligatoria) { b.disabled = false; e.target.reset(); }
+    else if (location.hash === "#/tandas") render();
+    else location.hash = "#/tandas";
   };
 }
 function vistaNoAutorizado() {
@@ -525,22 +569,28 @@ async function vistaEquipo() {
   if (e1) { pintar(error(e1)); return; }
   pintar(`<h1>Equipo</h1>
     <h2>Quién puede entrar</h2>
-    <div class="scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Activo</th></tr></thead><tbody>
-      ${ms.map((m) => `<tr><td>${esc(m.nombre)}</td><td>${esc(m.email)}</td><td>${esc(m.rol)}</td><td><input type="checkbox" data-email="${esc(m.email)}" ${m.activo ? "checked" : ""} ${m.email === estado.miembro.email ? "disabled" : ""} aria-label="Activo"></td></tr>`).join("")}
+    <div class="scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Activo</th><th>Contraseña</th></tr></thead><tbody>
+      ${ms.map((m) => `<tr><td>${esc(m.nombre)}</td><td>${esc(m.email)}</td><td>${esc(m.rol)}</td><td><input type="checkbox" data-email="${esc(m.email)}" ${m.activo ? "checked" : ""} ${m.email === estado.miembro.email ? "disabled" : ""} aria-label="Activo"></td>
+        <td class="nw">${m.debe_cambiar_clave ? '<span class="chip">temporal</span> ' : ""}<button class="link" type="button" data-clave="${esc(m.email)}" data-nombre="${esc(m.nombre)}">Dar contraseña</button></td></tr>`).join("")}
     </tbody></table></div>
+    <div id="clave-dada"></div>
     <form id="f-miembro" class="tarjeta suave" style="margin-top:12px"><h3>Agregar persona</h3><div class="campos">
       <div class="campo"><label for="m-nombre">Nombre</label><input id="m-nombre" required></div>
       <div class="campo"><label for="m-email">Correo</label><input id="m-email" type="email" required></div>
       <div class="campo"><label for="m-rol">Rol</label><select id="m-rol"><option value="mecanico">Mecánico (sube y ve)</option><option value="piloto">Piloto (sube y ve)</option><option value="admin">Administrador (además borra y publica)</option></select></div>
-    </div><p style="margin-top:12px"><button type="submit">Agregar</button></p>
-    <p class="mute">Después avísale que entre a la app con ese correo.</p></form>
+      <div class="campo"><label for="m-apellido">Apellido</label><input id="m-apellido" placeholder="Rodríguez"></div>
+      <div class="campo"><label for="m-numero">N° de kart (pilotos)</label><input id="m-numero" inputmode="numeric" placeholder="314"></div>
+      <div class="campo"><label for="m-clave">Contraseña temporal</label><input id="m-clave" required minlength="6" autocomplete="off"></div>
+    </div><p style="margin-top:12px"><button type="submit">Agregar y dar acceso</button></p>
+    <p class="mute">La contraseña temporal se arma con el apellido y el número de kart. Mándasela por WhatsApp: la app le pide cambiarla la primera vez que entra.</p></form>
     <h2>Pilotos</h2>
-    <div class="scroll"><table><thead><tr><th>Nombre corto</th><th>Nombre</th><th>Categoría</th><th>Chasis</th><th>Nombre en el MyChron</th></tr></thead><tbody>
-      ${ps.map((p) => `<tr><td>${esc(p.nombre_corto)}</td><td>${esc(p.nombre)}</td><td>${esc(p.categoria || "")}</td><td>${esc(p.chasis || "")}</td><td>${esc(p.nombre_logger || "")}</td></tr>`).join("")}
+    <div class="scroll"><table><thead><tr><th>Nombre corto</th><th class="n">N°</th><th>Nombre</th><th>Categoría</th><th>Chasis</th><th>Nombre en el MyChron</th></tr></thead><tbody>
+      ${ps.map((p) => `<tr><td>${esc(p.nombre_corto)}</td><td class="n">${esc(p.numero ?? "")}</td><td>${esc(p.nombre)}</td><td>${esc(p.categoria || "")}</td><td>${esc(p.chasis || "")}</td><td>${esc(p.nombre_logger || "")}</td></tr>`).join("")}
     </tbody></table></div>
     <form id="f-piloto" class="tarjeta suave" style="margin-top:12px"><h3>Agregar piloto</h3><div class="campos">
       <div class="campo"><label for="p-nombre">Nombre completo</label><input id="p-nombre" required></div>
       <div class="campo"><label for="p-corto">Nombre corto (títulos)</label><input id="p-corto" placeholder="F. Rodriguez" required></div>
+      <div class="campo"><label for="p-numero">N° de kart</label><input id="p-numero" inputmode="numeric" placeholder="314"></div>
       <div class="campo"><label for="p-cat">Categoría</label><input id="p-cat" placeholder="DD2 Senior"></div>
       <div class="campo"><label for="p-chasis">Chasis</label><input id="p-chasis"></div>
       <div class="campo"><label for="p-motor">Motor</label><input id="p-motor" value="Rotax DD2"></div>
@@ -550,16 +600,42 @@ async function vistaEquipo() {
     const { error: er } = await sb.from("miembros").update({ activo: c.checked }).eq("email", c.dataset.email);
     aviso(er ? er.message : c.checked ? "Activado" : "Desactivado");
   });
+  const $clave = document.getElementById("m-clave");
+  const sugerir = () => { if (!$clave.dataset.tocada) $clave.value = claveSugerida(document.getElementById("m-apellido").value, document.getElementById("m-numero").value); };
+  document.getElementById("m-apellido").oninput = sugerir;
+  document.getElementById("m-numero").oninput = sugerir;
+  $clave.oninput = () => ($clave.dataset.tocada = "1");
+  const mostrarClave = (nombre, email, clave) => {
+    document.getElementById("clave-dada").innerHTML = `<div class="tarjeta" style="margin-top:12px"><p><strong>${esc(nombre)}</strong> ya puede entrar.</p>
+      <p>Correo: <strong>${esc(email)}</strong><br>Contraseña temporal: <strong class="num">${esc(clave)}</strong></p>
+      <p class="mute">Mándasela por WhatsApp. La primera vez que entre, la app le pide elegir una propia.</p></div>`;
+  };
   document.getElementById("f-miembro").onsubmit = async (e) => {
     e.preventDefault();
     const fila = { nombre: document.getElementById("m-nombre").value.trim(), email: document.getElementById("m-email").value.trim().toLowerCase(), rol: document.getElementById("m-rol").value };
+    const clave = $clave.value.trim();
+    if (clave.length < 6) { aviso("La contraseña temporal necesita al menos 6 caracteres"); return; }
     const { error: er } = await sb.from("miembros").insert(fila);
-    if (er) aviso(er.code === "23505" ? "Ese correo ya está" : er.message); else { aviso("Agregado"); vistaEquipo(); }
+    if (er && er.code !== "23505") { aviso(er.message); return; }
+    const { error: er2 } = await sb.rpc("admin_dar_clave", { p_email: fila.email, p_clave: clave });
+    if (er2) { aviso("Se agregó, pero no se pudo crear la contraseña: " + er2.message); return; }
+    await vistaEquipo();
+    mostrarClave(fila.nombre, fila.email, clave);
   };
+  $vista.querySelectorAll("[data-clave]").forEach((b) => b.onclick = async () => {
+    const propia = b.dataset.clave === estado.miembro.email;
+    const clave = prompt(propia ? "Tu contraseña nueva (mínimo 8 caracteres):" : `Contraseña temporal para ${b.dataset.nombre} (mínimo 6 caracteres):`, propia ? "" : claveSugerida(b.dataset.nombre.split(" ").slice(1).join(" ") || b.dataset.nombre, ""));
+    if (clave === null) return;
+    if (clave.trim().length < (propia ? 8 : 6)) { aviso("Muy corta"); return; }
+    const { error: er } = await sb.rpc("admin_dar_clave", { p_email: b.dataset.clave, p_clave: clave.trim() });
+    if (er) { aviso(er.message); return; }
+    await vistaEquipo();
+    if (propia) aviso("Tu contraseña quedó guardada"); else mostrarClave(b.dataset.nombre, b.dataset.clave, clave.trim());
+  });
   document.getElementById("f-piloto").onsubmit = async (e) => {
     e.preventDefault();
     const v = (id) => document.getElementById(id).value.trim() || null;
-    const fila = { nombre: v("p-nombre"), nombre_corto: v("p-corto"), categoria: v("p-cat"), chasis: v("p-chasis"), motor: v("p-motor"), nombre_logger: v("p-logger") };
+    const fila = { nombre: v("p-nombre"), nombre_corto: v("p-corto"), categoria: v("p-cat"), chasis: v("p-chasis"), motor: v("p-motor"), nombre_logger: v("p-logger"), numero: v("p-numero") ? parseInt(v("p-numero"), 10) : null };
     const { error: er } = await sb.from("pilotos").insert(fila);
     if (er) aviso(er.code === "23505" ? "Ya existe un piloto con ese nombre corto" : er.message); else { estado.pilotos = null; aviso("Piloto agregado"); vistaEquipo(); }
   };
@@ -573,6 +649,7 @@ async function render() {
     estado.miembro = data || null;
   }
   if (!estado.miembro) return vistaNoAutorizado();
+  if (estado.miembro.debe_cambiar_clave) return vistaClave(true);
   const r = ruta();
   document.getElementById("nav").hidden = false;
   document.getElementById("nav-equipo").hidden = estado.miembro.rol !== "admin";
@@ -583,18 +660,22 @@ async function render() {
     else if (r.nombre === "tanda") await vistaTanda(r.partes[0]);
     else if (r.nombre === "versus") await vistaVersus(r.q);
     else if (r.nombre === "equipo") await vistaEquipo();
+    else if (r.nombre === "cuenta") vistaClave(false);
     else await vistaTandas();
   } catch (e) {
     pintar(error(e));
   }
 }
 
-document.getElementById("salir").onclick = () => sb.auth.signOut();
 window.addEventListener("hashchange", render);
 sb.auth.onAuthStateChange((evento, sesion) => {
   const antes = !!estado.sesion;
   estado.sesion = sesion;
-  if (antes !== !!sesion) { estado.miembro = undefined; estado.pilotos = null; setTimeout(render, 0); }
+  if (antes !== !!sesion) {
+    estado.miembro = undefined; estado.pilotos = null;
+    if (!sesion) history.replaceState(null, "", location.pathname + "#/tandas");  // el próximo que entre parte en Tandas
+    setTimeout(render, 0);
+  }
 });
 (async () => {
   const { data } = await sb.auth.getSession();
