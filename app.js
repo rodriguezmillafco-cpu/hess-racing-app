@@ -20,8 +20,33 @@ const CAMPOS_SETUP = [
   ["goma_vueltas", "Vueltas que tenía la goma", "number", "0"],
   ["relacion", "Relación", "text", "35"],
   ["carburacion", "Carburación (chicler y pin)", "text", "ej. 125 / pin 3"],
-  ["presion_frio", "Presión en frío", "text", "ej. 10.5 psi"],
+  ["presion_frio", "Presión en frío por goma", "ruedas", "9.5"],
 ];
+// Presión en frío: una por goma, ordenadas como se ve el kart desde arriba (adelante arriba).
+const RUEDAS = [["presion_di", "DI"], ["presion_dd", "DD"], ["presion_ti", "TI"], ["presion_td", "TD"]];
+const columnas = (k) => (k === "presion_frio" ? RUEDAS.map((r) => r[0]) : [k]);
+const COLUMNAS_SETUP = CAMPOS_SETUP.flatMap(([k]) => columnas(k));
+const decimal = (v) => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : null; };
+// Formulario del setup (lo usan Subir y la vista de una tanda). val: valores por columna; nr: campos "No registrado hoy".
+function htmlSetup(val, nr, suf) {
+  return CAMPOS_SETUP.map(([k, label, tipo, ph]) => {
+    const dis = nr.has(k) ? "disabled" : "";
+    const campo = tipo === "ruedas"
+      ? `<span class="lbl" id="${k}-${suf}">${label}</span><div class="ruedas" role="group" aria-labelledby="${k}-${suf}">${RUEDAS.map(([c, ab]) =>
+          `<label><span>${ab}</span><input id="${c}-${suf}" data-k="${c}" type="text" inputmode="decimal" placeholder="${esc(ph)}" value="${esc(val[c] ?? "")}" ${dis} aria-label="Presión en frío ${ab}"></label>`).join("")}</div>`
+      : `<label for="${k}-${suf}">${label}</label><input id="${k}-${suf}" data-k="${k}" type="${tipo}" ${tipo === "number" ? 'inputmode="numeric" min="0"' : ""} placeholder="${esc(ph)}" value="${esc(val[k] ?? "")}" ${dis}>`;
+    return `<div class="campo">${campo}<label class="nr"><input type="checkbox" data-nr="${k}" ${nr.has(k) ? "checked" : ""}> No registrado hoy</label></div>`;
+  }).join("");
+}
+// Pasa el formulario a columnas de la base.
+function filaSetup(val, nr) {
+  const fila = { no_registrado: [...nr] };
+  for (const [k, , tipo] of CAMPOS_SETUP) for (const c of columnas(k)) {
+    const v = nr.has(k) ? "" : String(val[c] ?? "").trim();
+    fila[c] = v === "" ? null : tipo === "number" ? parseInt(v, 10) : tipo === "ruedas" ? decimal(v) : v;
+  }
+  return fila;
+}
 
 // ── Utilidades ────────────────────────────────────────────────────────
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -55,12 +80,7 @@ function pintar(html) {
 const error = (e) => `<p class="error">${esc(e?.message || e)}</p>`;
 function pendientesSetup(t) {
   const nr = new Set(t.no_registrado || []);
-  return CAMPOS_SETUP.filter(([k]) => (t[k] === null || t[k] === "") && !nr.has(k)).length;
-}
-function valorSetup(t, k) {
-  if ((t.no_registrado || []).includes(k)) return '<span class="mute">No registrado hoy</span>';
-  if (t[k] === null || t[k] === "") return '<span class="chip mal">Pendiente</span>';
-  return esc(t[k]);
+  return CAMPOS_SETUP.filter(([k]) => !nr.has(k) && columnas(k).some((c) => t[c] === null || t[c] === undefined || t[c] === "")).length;
 }
 function ruta() {
   const h = location.hash.replace(/^#\/?/, "");
@@ -197,7 +217,7 @@ function vistaNoAutorizado() {
 async function vistaTandas() {
   pintar(`<div class="entre"><h1>Tandas</h1><a class="boton" href="#/subir">Subir telemetría</a></div><div id="lista" class="lista"><p class="cargando">Cargando…</p></div>`);
   const { data, error: e } = await sb.from("tandas")
-    .select("id,fecha,hora_inicio,archivo,trazado,circuito,mejor_vuelta_s,mejor_vuelta_n,ideal_s,goma_tipo,goma_vueltas,relacion,carburacion,presion_frio,no_registrado,pilotos(nombre_corto)")
+    .select("id,fecha,hora_inicio,archivo,trazado,circuito,mejor_vuelta_s,mejor_vuelta_n,ideal_s,goma_tipo,goma_vueltas,relacion,carburacion,presion_di,presion_dd,presion_ti,presion_td,no_registrado,pilotos(nombre_corto)")
     .order("fecha", { ascending: false }).order("subido_en", { ascending: false }).limit(300);
   const $l = document.getElementById("lista");
   if (e) { $l.innerHTML = error(e); return; }
@@ -245,9 +265,7 @@ async function vistaSubir() {
       <div class="campos" style="margin-top:10px">
         <div class="campo"><label for="p-${i}">Piloto (confírmalo)</label>
           <select id="p-${i}" data-k="piloto_id"><option value="">Elegir…</option>${ps.map((p) => `<option value="${esc(p.id)}" ${(it.setup.piloto_id || sugerido?.id) === p.id ? "selected" : ""}>${esc(p.nombre_corto)}</option>`).join("")}</select></div>
-        ${CAMPOS_SETUP.map(([k, label, tipo, ph]) => `<div class="campo"><label for="${k}-${i}">${label}</label>
-          <input id="${k}-${i}" data-k="${k}" type="${tipo}" ${tipo === "number" ? 'inputmode="numeric" min="0"' : ""} placeholder="${esc(ph)}" value="${esc(it.setup[k] ?? "")}" ${it.nr.has(k) ? "disabled" : ""}>
-          <label class="nr"><input type="checkbox" data-nr="${k}" ${it.nr.has(k) ? "checked" : ""}> No registrado hoy</label></div>`).join("")}
+        ${htmlSetup(it.setup, it.nr, i)}
       </div>
       ${i > 0 ? `<p style="margin-top:10px"><button class="sec" type="button" data-copiar="${i}">Copiar setup de la tanda anterior</button></p>` : ""}
     </div>`;
@@ -272,7 +290,7 @@ async function vistaSubir() {
     const i = e.target.dataset.copiar;
     if (i === undefined) return;
     const prev = items[i - 1], it = items[i];
-    for (const [k] of CAMPOS_SETUP) it.setup[k] = prev.setup[k];
+    for (const c of COLUMNAS_SETUP) it.setup[c] = prev.setup[c];
     it.nr = new Set(prev.nr);
     repintar();
   };
@@ -317,14 +335,10 @@ async function vistaSubir() {
         if (up.error) throw up.error;
         const fila = {
           piloto_id: it.setup.piloto_id, fecha, hora_inicio: r.meta.hora, circuito: r.meta.circuito, trazado: r.meta.trazado,
-          archivo: it.nombre, archivo_path: path, racer_logger: r.meta.racer, no_registrado: [...it.nr],
+          archivo: it.nombre, archivo_path: path, racer_logger: r.meta.racer,
           mejor_vuelta_s: r.mejor?.s ?? null, mejor_vuelta_n: r.mejor?.numero ?? null, ideal_s: r.ideal?.s ?? null,
-          analisis: r, version_motor: r.version_motor,
+          analisis: r, version_motor: r.version_motor, ...filaSetup(it.setup, it.nr),
         };
-        for (const [k, , tipo] of CAMPOS_SETUP) {
-          const v = it.nr.has(k) ? null : (it.setup[k] ?? "").toString().trim();
-          fila[k] = v === "" || v === null ? null : tipo === "number" ? parseInt(v, 10) : v;
-        }
         const { data, error: er } = await sb.from("tandas").insert(fila).select("id").single();
         if (er) throw er;
         it.estado = "subida"; it.id = data.id;
@@ -364,10 +378,8 @@ async function vistaTanda(id) {
     ${bits && bits.length ? `<h2>Bitácoras</h2><div class="fila">${bits.map((b) => `<button class="sec" type="button" data-bit="${esc(b.html_path)}">${esc(b.titulo)}</button>`).join("")}</div><div id="bitacora"></div>` : ""}
     <h2>Setup de la tanda</h2>
     <form id="f-setup" class="tarjeta suave"><div class="campos">
-      ${CAMPOS_SETUP.map(([k, label, tipo, ph]) => `<div class="campo"><label for="s-${k}">${label}</label>
-        <input id="s-${k}" data-k="${k}" type="${tipo}" placeholder="${esc(ph)}" value="${esc(t[k] ?? "")}" ${(t.no_registrado || []).includes(k) ? "disabled" : ""}>
-        <label class="nr"><input type="checkbox" data-nr="${k}" ${(t.no_registrado || []).includes(k) ? "checked" : ""}> No registrado hoy</label></div>`).join("")}
-    </div><p style="margin-top:12px"><button type="submit">Guardar setup</button> ${pendientesSetup(t) ? `<span class="chip mal">Faltan ${pendientesSetup(t)}</span>` : '<span class="chip ok">Completo</span>'}</p></form>
+      ${htmlSetup(t, new Set(t.no_registrado || []), "s")}
+    </div>${t.presion_frio && RUEDAS.every(([c]) => t[c] === null) ? `<p class="mute">Antes se anotó una sola presión para todas las gomas: ${esc(t.presion_frio)}.</p>` : ""}<p style="margin-top:12px"><button type="submit">Guardar setup</button> ${pendientesSetup(t) ? `<span class="chip mal">Faltan ${pendientesSetup(t)}</span>` : '<span class="chip ok">Completo</span>'}</p></form>
     <h2>Vueltas</h2>
     <div class="scroll"><table><thead><tr><th>Vuelta</th><th class="n">Tiempo</th><th class="n">Dif.</th><th>Tipo</th><th class="n">Dist. GPS</th><th>Nota</th></tr></thead><tbody>
       ${(a.vueltas || []).map((v) => `<tr class="${v.vuelta === "V" + mejorN ? "mejor" : v.tipo === "lanzada" ? "" : "apagada"}"><td>${esc(v.vuelta)}</td><td class="n">${esc(v.tiempo)}</td><td class="n">${v.dif_mejor_s === null ? "" : "+" + num(v.dif_mejor_s, 3)}</td><td>${esc(v.tipo)}</td><td class="n">${num(v.distancia_m, 0)} m</td><td>${esc(v.nota)}</td></tr>`).join("")}
@@ -395,17 +407,16 @@ async function vistaTanda(id) {
     series: [{ x: a.traza_mejor.dn, y: a.traza_mejor.speed, color: "var(--a)" }], xmax: a.largo_ref_m || 1772.6, marcas: marcasCurvas(a.curvas_trazado),
   });
   const f = document.getElementById("f-setup");
-  f.onchange = (e) => { if (e.target.dataset.nr) document.getElementById("s-" + e.target.dataset.nr).disabled = e.target.checked; };
+  f.onchange = (e) => {
+    const k = e.target.dataset.nr;
+    if (k) for (const c of columnas(k)) document.getElementById(c + "-s").disabled = e.target.checked;
+  };
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const cambios = { no_registrado: [] };
-    for (const [k, , tipo] of CAMPOS_SETUP) {
-      const nr = f.querySelector(`[data-nr="${k}"]`).checked;
-      const v = document.getElementById("s-" + k).value.trim();
-      if (nr) cambios.no_registrado.push(k);
-      cambios[k] = nr || v === "" ? null : tipo === "number" ? parseInt(v, 10) : v;
-    }
-    const { error: er } = await sb.from("tandas").update(cambios).eq("id", id);
+    const val = {}, nr = new Set();
+    f.querySelectorAll("[data-k]").forEach((x) => (val[x.dataset.k] = x.value));
+    f.querySelectorAll("[data-nr]").forEach((x) => x.checked && nr.add(x.dataset.nr));
+    const { error: er } = await sb.from("tandas").update(filaSetup(val, nr)).eq("id", id);
     if (er) aviso("No se pudo guardar: " + er.message); else { aviso("Setup guardado"); vistaTanda(id); }
   };
   document.getElementById("bajar").onclick = async () => {

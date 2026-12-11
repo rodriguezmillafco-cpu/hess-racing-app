@@ -6,7 +6,8 @@ Archivo JSON por día, por ejemplo datos/2026-10-01/setup.json:
   "no_registrado_hoy": ["carburacion"],
   "tandas": {
     "183": {"piloto": "F. Rodriguez", "goma_tipo": "MG amarilla", "goma_vueltas": 0,
-            "relacion": "35", "presion_frio": "10.5 psi"}
+            "relacion": "35", "presion_di": 9.5, "presion_dd": 9.5,
+            "presion_ti": 9.0, "presion_td": 9.0}
   }
 }
 
@@ -23,7 +24,10 @@ CAMPOS = {
     "goma_vueltas": "Vueltas que tenía la goma",
     "relacion": "Relación",
     "carburacion": "Carburación (chicler y pin de aguja)",
-    "presion_frio": "Presión en frío",
+    "presion_di": "Presión en frío DI",
+    "presion_dd": "Presión en frío DD",
+    "presion_ti": "Presión en frío TI",
+    "presion_td": "Presión en frío TD",
 }
 PENDIENTE = "Pendiente"
 NO_REGISTRADO = "No registrado hoy"
