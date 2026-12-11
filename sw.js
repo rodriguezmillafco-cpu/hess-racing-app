@@ -1,8 +1,8 @@
 // Guarda la app en el teléfono para que abra sin señal en el kartódromo.
 // Los datos (Supabase) nunca se guardan aquí: el checklist tiene su propia copia en el teléfono.
-const CACHE = "hess-app-v1";
+const CACHE = "hess-app-v2";
 const BASE = ["./", "index.html", "app.js", "estilos.css", "config.js", "manifest.webmanifest",
-  "icono-192.png", "icono-512.png", "apple-touch-icon.png",
+  "icono-192.png", "icono-512.png", "apple-touch-icon.png", "img/logo-placa.png", "img/en-pista-900.jpg", "img/salida-box-900.jpg",
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"];
 
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).then(() => self.skipWaiting())));

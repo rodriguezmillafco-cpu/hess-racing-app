@@ -20,7 +20,7 @@ const CAMPOS_SETUP = [
   ["goma_tipo", "Tipo de goma", "lista", GOMAS],
   ["goma_vueltas", "Vueltas que tenía la goma", "number", "0"],
   ["relacion", "Relación", "text", "35"],
-  ["carburacion", "Carburación (chicler y pin)", "text", "ej. 125 / pin 3"],
+  ["carburacion", "Carburación (chicler, pin y aire)", "text", "ej. 125 / pin 3 / aire 1,5"],
   ["presion_frio", "Presión en frío por goma", "ruedas", "9.5"],
 ];
 // Presión en frío: una por goma, ordenadas como se ve el kart desde arriba (adelante arriba).
@@ -77,7 +77,8 @@ function aviso(texto) {
   clearTimeout(avisoTimer);
   avisoTimer = setTimeout(() => a.classList.remove("ver"), 3500);
 }
-function pintar(html) {
+function pintar(html, ancho = false) {
+  $vista.classList.toggle("ancho", ancho);
   $vista.innerHTML = html;
   $vista.focus({ preventScroll: true });
 }
@@ -98,9 +99,7 @@ function ruta() {
   const h = location.hash.replace(/^#\/?/, "");
   const [camino, query] = h.split("?");
   const [nombre, ...partes] = camino.split("/");
-  // En el teléfono se parte en el checklist; en el computador, en las tandas.
-  const inicio = window.matchMedia("(max-width: 640px)").matches ? "checklist" : "tandas";
-  return { nombre: nombre || inicio, partes, q: new URLSearchParams(query || "") };
+  return { nombre: nombre || "inicio", partes, q: new URLSearchParams(query || "") };   // la app parte en Inicio
 }
 async function pilotos() {
   if (!estado.pilotos) {
@@ -181,8 +180,12 @@ const marcasCurvas = (curvas) => (curvas || []).map((c) => ({ x: c.apex_m, label
 // ── Entrar ────────────────────────────────────────────────────────────
 function vistaEntrar() {
   document.getElementById("nav").hidden = true;
-  pintar(`<section class="entrar">
-    <h1>Entrar</h1>
+  document.querySelector(".barra").hidden = true;   // el logo va en la foto
+  pintar(`<section class="acceso">
+    <div class="acceso-foto"><picture><source media="(max-width:700px)" srcset="img/salida-box-900.jpg"><img src="img/salida-box.jpg" alt="Kart de HESS Racing en el box, listo para salir a pista"></picture>
+      <div><img class="placa" src="img/logo-placa.png" alt="Logo HESS Racing"><h1>HESS Racing</h1><p>Equipo chileno de karting · desde 1994</p></div></div>
+    <div class="acceso-form">
+    <h2>Entrar</h2>
     ${errorDelLink ? error(errorDelLink) : ""}
     <form id="f-clave" class="tarjeta">
       <label for="correo">Correo</label>
@@ -200,7 +203,8 @@ function vistaEntrar() {
         <p style="margin-top:12px"><button class="sec" type="submit">Enviar link</button></p>
       </form>
     </details>
-  </section>`);
+    </div>
+  </section>`, true);
   const msg = document.getElementById("msg-entrar");
   document.getElementById("f-clave").onsubmit = async (e) => {
     e.preventDefault();
@@ -1088,7 +1092,7 @@ const SECCIONES_FICHA = [
     ["altura_del", "Altura delantera", "texto"], ["barra_del", "Barra delantera", "texto"]]],
   ["Tren trasero", [["trocha_tras", "Trocha trasera", "cm", { paso: 0.5, ph: "ej. 139,0" }], ["eje", "Eje", "texto"], ["largo_masas", "Largo de masas", "mm"], ["altura_tras", "Altura trasera", "texto"]]],
   ["Butaca", [["butaca", "Modelo y talla", "texto"], ["butaca_pos", "Posición", "texto"]]],
-  ["Motor y carburación", [["relacion", "Relación", "texto"], ["chicler", "Chicler", "texto"], ["pin_aguja", "Pin de la aguja", "texto"],
+  ["Motor y carburación", [["relacion", "Relación", "texto"], ["chicler", "Chicler", "texto"], ["pin_aguja", "Pin de la aguja", "texto"], ["vueltas_aire", "Vueltas de aire", "num", { paso: 0.25 }],
     ["gap_bujia", "Gap bujía", "mm"], ["nivel_carb", "Nivel carburador", "mm"], ["brida", "Brida escape", "mm"]]],
   ["Gomas", [["goma_tipo", "Tipo de goma", "lista", { opciones: GOMAS }], ["goma_juego", "Juego", "texto", { ph: "ej. Juego 3" }], ["goma_vueltas", "Vueltas", "num"],
     ["presion", "Presión en frío", "ruedas"], ["llantas", "Llantas", "texto"]]],
@@ -1246,7 +1250,8 @@ function fichaCambiar(p, ficha, base) {
     <p class="mute">Está la ficha completa de ${esc(p.nombre_corto)}. Cambia solo lo que cambió; se guarda eso y queda en el historial.</p>
     <form id="f-ficha">
       ${SECCIONES_FICHA.map(([s, cs]) => `<h2>${esc(s)}</h2><div class="campos">${cs.map(([k, l, t, o]) => `<div class="campo${t === "nota" || t === "ruedas" || t === "pos5" || t === "lista" ? " ancho2" : ""}">${campoHtml(k, l, t, o)}</div>${k === "camber_der"
-        ? '<p class="mute campo ancho2" style="margin:0">Cámber en mm por lado. En el Sniper cada línea son 2 mm y el punto del medio, 1 mm.</p>' : ""}`).join("")}</div>`).join("")}
+        ? '<p class="mute campo ancho2" style="margin:0">Cámber en mm por lado. En el Sniper cada línea son 2 mm y el punto del medio, 1 mm.</p>'
+        : k === "vueltas_aire" ? '<p class="mute campo" style="margin:0;align-self:end">Vueltas abiertas desde cerrado del todo, de a ¼.</p>' : ""}`).join("")}</div>`).join("")}
       <div class="tarjeta suave" style="margin-top:20px"><label for="f-motivo">Motivo <span class="mute">(opcional)</span></label>
         <input id="f-motivo" placeholder="ej. subvira en C12">
         <div id="f-resumen" class="mute" style="margin-top:8px">Sin cambios todavía.</div>
@@ -1281,7 +1286,8 @@ function fichaCambiar(p, ficha, base) {
       const inp = f.querySelector(`[data-f="${s.dataset.paso}"]`);
       if (inp.value.trim() === "" && TIPO_FICHA[s.dataset.paso] === "cm") { inp.focus(); return; }   // la trocha trasera vacía se escribe primero
       const actual = decimal(inp.value.replace("−", "-")) ?? 0;
-      const nuevo = Math.round((actual + +s.dataset.d) * 10) / 10;
+      let nuevo = Math.round((actual + +s.dataset.d) * 100) / 100;
+      if (s.dataset.paso === "vueltas_aire") nuevo = Math.max(0, nuevo);
       inp.value = TIPO_FICHA[s.dataset.paso] === "cm" ? coma(nuevo.toFixed(1)).replace("−", "-") : coma(nuevo).replace("−", "-");
       resumir();
     }
@@ -1357,7 +1363,8 @@ function fichaGuardados(p, ficha, guardados, cabeza, quien) {
 }
 
 // Del setup de la ficha al formulario de una tanda, y de vuelta.
-const carburacionDe = (f) => [f.chicler, f.pin_aguja ? "pin " + f.pin_aguja : null].filter((x) => x !== null && x !== undefined && x !== "").join(" / ");
+const carburacionDe = (f) => [f.chicler, f.pin_aguja ? "pin " + f.pin_aguja : null, f.vueltas_aire != null && f.vueltas_aire !== "" ? "aire " + coma(f.vueltas_aire) : null]
+  .filter((x) => x !== null && x !== undefined && x !== "").join(" / ");
 function setupTandaDesdeFicha(f) {
   const s = { goma_tipo: f.goma_tipo ?? null, goma_vueltas: f.goma_vueltas ?? null, relacion: f.relacion ?? null, carburacion: carburacionDe(f) || null };
   for (const [c] of RUEDAS) s[c] = f[c] ?? null;
@@ -1370,11 +1377,95 @@ function fichaDesdeTanda(fila) {
   if (!nr.has("goma_vueltas") && fila.goma_vueltas !== null && fila.goma_vueltas !== undefined) r.goma_vueltas = fila.goma_vueltas;
   if (!nr.has("relacion") && fila.relacion) r.relacion = fila.relacion;
   if (!nr.has("carburacion") && fila.carburacion) {
-    const m = String(fila.carburacion).match(/^\s*([^/]+?)\s*\/\s*pin\s*(.+?)\s*$/i);   // "125 / pin 3"; si se escribió distinto, no se pasa
-    if (m) { r.chicler = m[1]; r.pin_aguja = m[2]; }
+    // "125 / pin 3 / aire 1,5" (el aire es opcional); si se escribió distinto, no se pasa a la ficha.
+    const partes = String(fila.carburacion).split("/").map((x) => x.trim()).filter(Boolean);
+    const pin = partes.find((x) => /^pin\s*\S/i.test(x)), aire = partes.find((x) => /^aire\s*\S/i.test(x));
+    if (partes.length && !/^(pin|aire)\b/i.test(partes[0]) && pin) {
+      r.chicler = partes[0]; r.pin_aguja = pin.replace(/^pin\s*/i, "");
+      const v = aire ? decimal(aire.replace(/^aire\s*/i, "")) : null;
+      if (v !== null) r.vueltas_aire = v;
+    }
   }
   if (!nr.has("presion_frio")) for (const [c] of RUEDAS) if (fila[c] !== null && fila[c] !== undefined) r[c] = fila[c];
   return r;
+}
+
+// ── Pantalla: Inicio ─────────────────────────────────────────────────
+const FOTOS_GALERIA = [
+  ["salida-box", "El 314 listo para salir"], ["314-rotax", "El 314 en el box"], ["coach-kart", "Coaching antes de la tanda"],
+  ["podio-rmc-2025", "Podio del Rotax Max Challenge Chile 2025"],
+  ["podio-super-master", "Fernando Guzzi gana la DD2 Super Master con HESS · Sudamericano 2024"],
+  ["pasaje-sarno-2024", "Eduardo Ávila gana la DD2 Master y su pasaje a Sarno · Sudamericano 2024"],
+  ["podio-sudamericano-2024", "Victoria de HESS en Master Max · Sudamericano 2024"],
+  ["pasajes-sarno-box", "Dos pasajes a la Grand Final de Sarno, celebración en el box"],
+  ["coach-piloto", "Antes de salir a pista"], ["314-retrato", "El 314"], ["314-caballete", "Revisión en el caballete"],
+  ["copa-praga", "Copa en la época Praga"], ["epoca-praga", "El equipo en la época Praga"], ["box-314-praga", "El 314 en la época Praga"],
+];
+const HITOS = [
+  ["1975", "Héctor, subcampeón sudamericano Junior"], ["1994", "Héctor funda HESS como preparador"],
+  ["2024", "Sudamericano Rotax en Las Perdices: tres categorías ganadas y dos pasajes a la Grand Final"],
+  ["2025", "Victoria en el Rotax Max Challenge Chile"], ["2027", "Grand Final en casa, en Las Perdices"],
+];
+const ICONOS = {
+  checklist: '<rect x="7" y="5" width="18" height="23" rx="2"/><path d="M12 5v3h8V5M11 15l3 3 6-6M11 23h10"/>',
+  setup: '<path d="M20 6a6 6 0 0 0-5.6 8.1L6 22.5 9.5 26l8.4-8.4A6 6 0 0 0 26 12l-3.5 3.5-3.6-.9-.9-3.6L21.5 7.5A6 6 0 0 0 20 6z"/>',
+  subir: '<path d="M16 21V6M10 12l6-6 6 6M6 20v5a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-5"/>',
+  tandas: '<circle cx="16" cy="18" r="10"/><path d="M16 18l4-5M13 4h6M16 4v4M25 9l2-2"/>',
+};
+function cuentaGrandFinal() {
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const dias = Math.round((new Date(2027, 10, 27) - hoy) / 864e5);
+  if (dias > 1) return `<b>${dias}</b> días para la Rotax Grand Final en Las Perdices`;
+  if (dias === 1) return "<b>Mañana</b> parte la Rotax Grand Final en Las Perdices";
+  if (dias > -8) return "<b>Semana de la Grand Final</b> en Las Perdices";
+  return "";
+}
+function vistaInicio() {
+  const cuenta = cuentaGrandFinal();
+  const acceso = (href, ico, t, sub, prin) => `<a class="acc${prin ? " prin" : ""}" href="${href}"><svg viewBox="0 0 32 32" aria-hidden="true">${ICONOS[ico]}</svg><div><b>${t}</b><span>${sub}</span></div></a>`;
+  pintar(`<div class="inicio">
+    <section class="hero"><picture><source media="(max-width:700px)" srcset="img/en-pista-900.jpg"><img src="img/en-pista.jpg" alt="Dos karts de HESS Racing en pista, el 445 y el 327"></picture>
+      <div class="txt"><img class="placa" src="img/logo-placa.png" alt="Logo HESS Racing">
+        <h1>HESS Racing</h1><p class="sub">Equipo chileno de karting · desde 1994</p>
+        ${cuenta ? `<p class="cuenta">${cuenta}</p>` : ""}</div></section>
+    <div class="hola"><h2>Hola, ${esc(primerNombre())}</h2><p><span data-subida>${textoSubida()}</span> <span id="hoy-check" class="mute"></span></p></div>
+    <div class="accesos" role="navigation" aria-label="Accesos">
+      ${acceso("#/checklist", "checklist", "Checklist", "Antes de salir a pista", true)}
+      ${acceso("#/setup", "setup", "Setup", "La ficha de cada piloto")}
+      ${acceso("#/subir", "subir", "Subir telemetría", "Desde el computador")}
+      ${acceso("#/tandas", "tandas", "Tandas", "Tiempos y análisis")}
+    </div>
+    <section class="legado"><div class="in2">
+      <div class="collage"><img class="a" src="img/legado-kart-1.jpg" alt="Héctor Sotomayor en su kart con el número 1" loading="lazy">
+        <img class="b" src="img/legado-retrato.jpg" alt="Héctor Sotomayor" loading="lazy"></div>
+      <div><h2>Desde 1994</h2>
+        <p>Héctor Sotomayor (1961–2016) fue piloto antes que preparador: subcampeón sudamericano Junior en 1975, siete veces campeón nacional de karting y corrió dos sudamericanos con Ayrton Senna. Después de correr en la Fórmula Tres chilena volvió al karting en 1994 con su propio equipo: HESS. Hoy lo dirige Enzo, con Diego.</p>
+        <ol class="hitos">${HITOS.map(([a, t]) => `<li><b>${a}</b><span>${t}</span></li>`).join("")}</ol></div>
+    </div></section>
+    <section class="galeria" aria-labelledby="gal-t">
+      <div class="cab"><h2 id="gal-t">En pista y en el box</h2><div class="bot"><button type="button" class="sec" data-g="-1" aria-label="Foto anterior">‹</button><button type="button" class="sec" data-g="1" aria-label="Foto siguiente">›</button></div></div>
+      <div class="tira" tabindex="0" aria-label="Fotos del equipo">${FOTOS_GALERIA.map(([f, t]) => `<figure><img src="img/${f}.jpg" alt="${esc(t)}" loading="lazy"><figcaption>${esc(t)}</figcaption></figure>`).join("")}</div>
+    </section>
+    <p class="creditos">Fotos: WeMakeFilms!, Beto Ruz y Lampito.com.</p>
+  </div>`, true);
+  const tira = document.querySelector(".tira");
+  const mover = (d) => tira.scrollBy({ left: d * tira.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  document.querySelectorAll(".galeria [data-g]").forEach((b) => (b.onclick = () => mover(+b.dataset.g)));
+  tira.onkeydown = (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); mover(e.key === "ArrowRight" ? 1 : -1); } };
+  checklistsDeHoy();
+}
+// Cuántos checklists hay hoy (los del servidor y los guardados en este teléfono).
+async function checklistsDeHoy() {
+  const hoy = hoyIso(), todos = new Map();
+  for (const c of Object.values(locales())) if (c.fecha === hoy) todos.set(c.id, c);
+  try {
+    const { data, error: e } = await sb.from("checklists").select("id,fecha,cerrado_en").eq("fecha", hoy);
+    if (!e) for (const c of data || []) if (!todos.has(c.id)) todos.set(c.id, c);
+  } catch { /* sin señal: solo los del teléfono */ }
+  const el = document.getElementById("hoy-check");
+  if (!el || !todos.size) return;
+  const abiertos = [...todos.values()].filter((c) => !c.cerrado_en).length, cerrados = todos.size - abiertos;
+  el.textContent = "· Checklist de hoy: " + [abiertos ? `${abiertos} abierto${abiertos > 1 ? "s" : ""}` : null, cerrados ? `${cerrados} cerrado${cerrados > 1 ? "s" : ""}` : null].filter(Boolean).join(", ");
 }
 
 // ── Arranque y navegación ────────────────────────────────────────────
@@ -1390,6 +1481,7 @@ async function render() {
   if (!estado.miembro) return vistaNoAutorizado();
   const r = ruta();
   document.getElementById("nav").hidden = false;
+  document.querySelector(".barra").hidden = false;
   document.getElementById("nav-equipo").hidden = estado.miembro.rol !== "admin";
   const seccion = { tanda: "tandas", check: "checklist", listas: "checklist" }[r.nombre] || r.nombre;
   document.querySelectorAll("nav a").forEach((a) => (a.getAttribute("href") === "#/" + seccion ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
@@ -1403,7 +1495,8 @@ async function render() {
     else if (r.nombre === "check") await vistaCheck(r.partes[0]);
     else if (r.nombre === "listas") await vistaListas();
     else if (r.nombre === "setup") await (r.partes[0] ? vistaFicha(r.partes[0], r.partes[1]) : vistaSetup());
-    else await vistaTandas();
+    else if (r.nombre === "tandas") await vistaTandas();
+    else await vistaInicio();
   } catch (e) {
     pintar(esRed(e) ? `${error("Sin señal. Esta pantalla necesita conexión.")}<p>El <a href="#/checklist">checklist</a> y el <a href="#/setup">setup</a> funcionan sin señal.</p>` : error(e));
   }
