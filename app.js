@@ -94,7 +94,9 @@ function ruta() {
   const h = location.hash.replace(/^#\/?/, "");
   const [camino, query] = h.split("?");
   const [nombre, ...partes] = camino.split("/");
-  return { nombre: nombre || "tandas", partes, q: new URLSearchParams(query || "") };
+  // En el teléfono se parte en el checklist; en el computador, en las tandas.
+  const inicio = window.matchMedia("(max-width: 640px)").matches ? "checklist" : "tandas";
+  return { nombre: nombre || inicio, partes, q: new URLSearchParams(query || "") };
 }
 async function pilotos() {
   if (!estado.pilotos) {
@@ -566,8 +568,9 @@ function pintarVersus(r) {
 // ── Equipo (solo administradores) ─────────────────────────────────────
 async function vistaEquipo() {
   if (estado.miembro.rol !== "admin") { pintar("<p>Solo para administradores.</p>"); return; }
-  const [{ data: ms, error: e1 }, ps] = await Promise.all([sb.from("miembros").select("*").order("nombre"), pilotos()]);
-  if (e1) { pintar(error(e1)); return; }
+  const [{ data: ms, error: e1 }, ps, { data: ks, error: e2 }] = await Promise.all([sb.from("miembros").select("*").order("nombre"), pilotos(),
+    sb.from("karts").select("*, pilotos(nombre_corto)").order("numero")]);
+  if (e1 || e2) { pintar(error(e1 || e2)); return; }
   pintar(`<h1>Equipo</h1>
     <h2>Quién puede entrar</h2>
     <div class="scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Activo</th><th>Contraseña</th></tr></thead><tbody>
@@ -584,6 +587,18 @@ async function vistaEquipo() {
       <div class="campo"><label for="m-clave">Contraseña</label><input id="m-clave" required minlength="6" autocomplete="off"></div>
     </div><p style="margin-top:12px"><button type="submit">Agregar y dar acceso</button></p>
     <p class="mute">La contraseña se arma sola: apellido + número de kart (pilotos) o apellido + hess (mecánicos y coaches). Mándasela por WhatsApp.</p></form>
+    <h2>Karts</h2>
+    <p class="mute">Cada checklist se hace sobre un kart.</p>
+    <div class="scroll"><table><thead><tr><th class="n">N°</th><th>Piloto</th><th>Chasis</th><th>Categoría</th><th>Se usa</th></tr></thead><tbody>
+      ${ks.map((k) => `<tr><td class="n">${esc(k.numero)}</td><td>${esc(k.pilotos?.nombre_corto || "")}</td><td>${esc(k.chasis || "")}</td><td>${esc(k.categoria || "")}</td>
+        <td><input type="checkbox" data-kart="${esc(k.id)}" ${k.activo ? "checked" : ""} aria-label="Se usa"></td></tr>`).join("")}
+    </tbody></table></div>
+    <form id="f-kart" class="tarjeta suave" style="margin-top:12px"><h3>Agregar kart</h3><div class="campos">
+      <div class="campo"><label for="k-numero">N°</label><input id="k-numero" required inputmode="numeric" placeholder="314"></div>
+      <div class="campo"><label for="k-piloto">Piloto</label><select id="k-piloto"><option value="">Sin piloto fijo</option>${ps.map((p) => `<option value="${esc(p.id)}">${esc(p.nombre_corto)}</option>`).join("")}</select></div>
+      <div class="campo"><label for="k-chasis">Chasis</label><input id="k-chasis" placeholder="Kart Republic KR2"></div>
+      <div class="campo"><label for="k-cat">Categoría</label><input id="k-cat" placeholder="DD2 Senior"></div>
+    </div><p style="margin-top:12px"><button type="submit">Agregar kart</button></p></form>
     <h2>Pilotos</h2>
     <div class="scroll"><table><thead><tr><th>Nombre corto</th><th class="n">N°</th><th>Nombre</th><th>Categoría</th><th>Chasis</th><th>Nombre en el MyChron</th></tr></thead><tbody>
       ${ps.map((p) => `<tr><td>${esc(p.nombre_corto)}</td><td class="n">${esc(p.numero ?? "")}</td><td>${esc(p.nombre)}</td><td>${esc(p.categoria || "")}</td><td>${esc(p.chasis || "")}</td><td>${esc(p.nombre_logger || "")}</td></tr>`).join("")}
@@ -633,6 +648,17 @@ async function vistaEquipo() {
     await vistaEquipo();
     if (propia) aviso("Tu contraseña quedó guardada"); else mostrarClave(b.dataset.nombre, b.dataset.clave, clave.trim());
   });
+  $vista.querySelectorAll("[data-kart]").forEach((c) => c.onchange = async () => {
+    const { error: er } = await sb.from("karts").update({ activo: c.checked }).eq("id", c.dataset.kart);
+    aviso(er ? er.message : c.checked ? "Kart activo" : "Kart guardado (ya no aparece en el checklist)");
+    LS.set("karts", null);
+  });
+  document.getElementById("f-kart").onsubmit = async (e) => {
+    e.preventDefault();
+    const v = (id) => document.getElementById(id).value.trim() || null;
+    const { error: er } = await sb.from("karts").insert({ numero: v("k-numero"), piloto_id: v("k-piloto"), chasis: v("k-chasis"), categoria: v("k-cat") });
+    if (er) aviso(er.message); else { LS.set("karts", null); aviso("Kart agregado"); vistaEquipo(); }
+  };
   document.getElementById("f-piloto").onsubmit = async (e) => {
     e.preventDefault();
     const v = (id) => document.getElementById(id).value.trim() || null;
@@ -642,28 +668,372 @@ async function vistaEquipo() {
   };
 }
 
+// ── Datos guardados en el teléfono (para trabajar sin señal) ─────────
+const LS = {
+  get(k, def) { try { const v = JSON.parse(localStorage.getItem("hess." + k)); return v ?? def; } catch { return def; } },
+  set(k, v) { try { localStorage.setItem("hess." + k, JSON.stringify(v)); } catch {} },
+};
+const esRed = (e) => !navigator.onLine || /fetch|network|load failed|timed? ?out|offline/i.test(String(e?.message || e || ""));
+const ahora = () => new Date().toISOString();
+const horaCorta = (iso) => (iso ? new Date(iso).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", hour12: false }) : "");
+const primerNombre = () => String(estado.miembro?.nombre || estado.sesion?.user?.email || "").split(/[\s@]/)[0];
+function sesionGuardada() {
+  try {
+    const ref = new URL(SUPABASE_URL).hostname.split(".")[0];
+    const s = JSON.parse(localStorage.getItem(`sb-${ref}-auth-token`));
+    return s && s.user ? s : null;
+  } catch { return null; }
+}
+// Lee de la base y guarda copia; sin señal, usa la copia.
+async function conCopia(clave, consulta) {
+  try {
+    const { data, error: e } = await consulta();
+    if (e) throw e;
+    LS.set(clave, data);
+    return data;
+  } catch (e) {
+    if (esRed(e)) return LS.get(clave, null) ?? (() => { throw e; })();
+    throw e;
+  }
+}
+const cargarKarts = () => conCopia("karts", () => sb.from("karts").select("*, pilotos(nombre_corto)").eq("activo", true).order("numero"));
+const cargarListas = () => conCopia("listas", () => sb.from("checklist_plantillas").select("*").order("orden").order("nombre"));
+const nombreKart = (k) => `Kart ${k.numero}${k.pilotos?.nombre_corto ? " · " + k.pilotos.nombre_corto : ""}`;
+
+// Una lista se escribe como texto: "# Sección", "Punto", "Punto = psi" (pide número), "Punto = texto" (pide nota).
+function parsearLista(texto) {
+  const items = [];
+  let seccion = "General";
+  for (const bruta of String(texto).split("\n")) {
+    const linea = bruta.trim();
+    if (!linea) continue;
+    if (linea.startsWith("#")) { seccion = linea.replace(/^#+/, "").trim() || "General"; continue; }
+    const m = linea.match(/^(.*?)\s*=\s*(.+)$/);
+    const txt = (m ? m[1] : linea).trim();
+    const tipo = !m ? "check" : /^texto$/i.test(m[2].trim()) ? "texto" : "valor";
+    let id = (seccion + "-" + txt).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60);
+    while (items.some((i) => i.id === id)) id += "-2";
+    items.push({ id, seccion, texto: txt, tipo, unidad: tipo === "valor" ? m[2].trim() : null, estado: null, valor: null, nota: null, por: null, en: null });
+  }
+  return items;
+}
+const itemHecho = (i) => i.estado !== null || (i.valor !== null && i.valor !== "");
+const avance = (c) => ({ hechos: c.items.filter(itemHecho).length, total: c.items.length, fallas: c.items.filter((i) => i.estado === "falla").length });
+
+// ── Checklists: copia local + cola para subir ────────────────────────
+const locales = () => LS.get("checklists", {});
+const porSubir = () => new Set(LS.get("pendientes", []));
+function guardarLocal(c, pendiente = true) {
+  const todos = locales();
+  todos[c.id] = c;
+  // Se guardan solo los de las últimas dos semanas y los que falta subir.
+  const limite = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10);
+  const pend = porSubir();
+  if (pendiente) pend.add(c.id);
+  for (const [id, x] of Object.entries(todos)) if (x.fecha < limite && !pend.has(id)) delete todos[id];
+  LS.set("checklists", todos);
+  LS.set("pendientes", [...pend]);
+  if (pendiente) programarSubida();
+}
+// Junta dos versiones del mismo checklist: en cada punto gana el cambio más reciente.
+function fusionar(a, b) {
+  const porId = new Map(b.items.map((i) => [i.id, i]));
+  const items = a.items.map((i) => { const o = porId.get(i.id); porId.delete(i.id); return o && (o.en || "") > (i.en || "") ? o : i; });
+  for (const o of porId.values()) items.push(o);
+  const nuevo = (a.actualizado_en || "") >= (b.actualizado_en || "") ? a : b;
+  return { ...nuevo, items, cerrado_en: a.cerrado_en || b.cerrado_en, cerrado_por: a.cerrado_en ? a.cerrado_por : b.cerrado_por,
+           actualizado_en: [a.actualizado_en, b.actualizado_en].sort().pop() };
+}
+const COLUMNAS_CHECK = ["id", "plantilla_id", "plantilla_nombre", "kart_id", "kart_nombre", "fecha", "nota", "items", "cerrado_en", "cerrado_por", "creado_por", "creado_en", "actualizado_en"];
+const soloColumnas = (c) => Object.fromEntries(COLUMNAS_CHECK.filter((k) => k in c).map((k) => [k, c[k]]));
+let estadoSubida = "ok", timerSubida = null, subiendo = false;
+function avisarSubida(e) {
+  estadoSubida = e;
+  document.querySelectorAll("[data-subida]").forEach((x) => (x.innerHTML = textoSubida()));
+}
+function textoSubida() {
+  const n = porSubir().size;
+  if (estadoSubida === "subiendo") return '<span class="chip">Subiendo…</span>';
+  if (n && estadoSubida === "sin-senal") return `<span class="chip mal">Sin señal · ${n} guardado${n > 1 ? "s" : ""} en el teléfono</span> <span class="mute">Se sube solo cuando vuelva la señal.</span>`;
+  if (n && estadoSubida === "error") return `<span class="chip mal">No se pudo subir</span> <button class="link" type="button" onclick="window.hessSubir()">Reintentar</button>`;
+  if (n) return '<span class="chip">Por subir…</span>';
+  return '<span class="chip ok">Todo subido</span>';
+}
+function programarSubida(ms = 1200) { clearTimeout(timerSubida); timerSubida = setTimeout(subirPendientes, ms); }
+async function subirPendientes() {
+  if (subiendo || !estado.sesion) return;
+  const pend = [...porSubir()];
+  if (!pend.length) return avisarSubida("ok");
+  subiendo = true;
+  avisarSubida("subiendo");
+  try {
+    for (const id of pend) {
+      const local = locales()[id];
+      const quitar = () => { const p = porSubir(); p.delete(id); LS.set("pendientes", [...p]); };
+      if (!local) { quitar(); continue; }
+      const { data: remoto, error: e1 } = await sb.from("checklists").select("*").eq("id", id).maybeSingle();
+      if (e1) throw e1;
+      const fila = remoto ? fusionar(local, remoto) : local;
+      const { error: e2 } = await sb.from("checklists").upsert(soloColumnas(fila));
+      if (e2) throw e2;
+      // Si alguien cambió algo mientras subía, queda pendiente para la próxima vuelta.
+      if ((locales()[id]?.actualizado_en || "") <= (local.actualizado_en || "")) { guardarLocal(fila, false); quitar(); }
+      window.dispatchEvent(new CustomEvent("hess:checklist", { detail: id }));
+    }
+    avisarSubida(porSubir().size ? "subiendo" : "ok");
+    if (porSubir().size) programarSubida(300);
+  } catch (e) {
+    avisarSubida(esRed(e) ? "sin-senal" : "error");
+    if (!esRed(e)) console.error(e);
+    else programarSubida(30000);
+  } finally {
+    subiendo = false;
+  }
+}
+window.hessSubir = () => subirPendientes();
+window.addEventListener("online", () => programarSubida(500));
+
+// ── Pantalla: lista de checklists ────────────────────────────────────
+async function vistaChecklist() {
+  pintar(`<div class="entre"><h1>Checklist</h1>${estado.miembro.rol === "admin" ? '<a class="boton sec" href="#/listas">Editar listas</a>' : ""}</div>
+    <p data-subida>${textoSubida()}</p>
+    <form id="f-nuevo" class="tarjeta suave"><h3>Empezar un checklist</h3><div class="campos">
+      <div class="campo"><label for="n-kart">Kart</label><select id="n-kart" required><option value="">Cargando…</option></select></div>
+      <div class="campo"><label for="n-lista">Lista</label><select id="n-lista" required></select></div>
+    </div><p style="margin-top:12px"><button type="submit">Empezar</button></p></form>
+    <div id="hechos" class="lista"><p class="cargando">Cargando…</p></div>`);
+  let karts, listas;
+  try { [karts, listas] = await Promise.all([cargarKarts(), cargarListas()]); }
+  catch (e) { document.getElementById("hechos").innerHTML = error(esRed(e) ? "Sin señal y sin datos guardados en este teléfono. Abre el checklist una vez con señal." : e); return; }
+  listas = (listas || []).filter((l) => l.activo);
+  const $k = document.getElementById("n-kart"), $l = document.getElementById("n-lista");
+  $k.innerHTML = karts.length ? karts.map((k) => `<option value="${esc(k.id)}">${esc(nombreKart(k))}</option>`).join("") : '<option value="">No hay karts: agrégalos en Equipo</option>';
+  $l.innerHTML = listas.map((l) => `<option value="${esc(l.id)}">${esc(l.nombre)}</option>`).join("");
+  const ultimo = LS.get("ultimoKart", null);
+  if (ultimo && karts.some((k) => k.id === ultimo)) $k.value = ultimo;
+  document.getElementById("f-nuevo").onsubmit = (e) => {
+    e.preventDefault();
+    const k = karts.find((x) => x.id === $k.value), l = listas.find((x) => x.id === $l.value);
+    if (!k || !l) { aviso("Elige el kart y la lista"); return; }
+    LS.set("ultimoKart", k.id);
+    const c = { id: crypto.randomUUID(), plantilla_id: l.id, plantilla_nombre: l.nombre, kart_id: k.id, kart_nombre: nombreKart(k),
+      fecha: hoyIso(), nota: null, items: parsearLista(l.texto), cerrado_en: null, cerrado_por: null,
+      creado_por: (estado.sesion.user.email || "").toLowerCase(), creado_en: ahora(), actualizado_en: ahora() };
+    guardarLocal(c);
+    location.hash = "#/check/" + c.id;
+  };
+  // Los del servidor (últimos 30 días) más los guardados en el teléfono.
+  const desde = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const todos = new Map(Object.values(locales()).map((c) => [c.id, c]));
+  try {
+    const { data, error: e } = await sb.from("checklists").select("*").gte("fecha", desde).order("fecha", { ascending: false }).order("creado_en", { ascending: false }).limit(200);
+    if (e) throw e;
+    const pend = porSubir();
+    for (const r of data) todos.set(r.id, todos.has(r.id) && pend.has(r.id) ? fusionar(todos.get(r.id), r) : r);
+  } catch (e) { if (!esRed(e)) throw e; }
+  const lista = [...todos.values()].sort((a, b) => (b.fecha + b.creado_en).localeCompare(a.fecha + a.creado_en));
+  const pend = porSubir();
+  const dias = new Map();
+  for (const c of lista) { if (!dias.has(c.fecha)) dias.set(c.fecha, []); dias.get(c.fecha).push(c); }
+  document.getElementById("hechos").innerHTML = lista.length ? [...dias].map(([f, cs]) => `<section class="dia"><h2>${esc(fechaLarga(f))}</h2>${cs.map((c) => {
+    const a = avance(c);
+    return `<a class="tanda" href="#/check/${esc(c.id)}">
+      <span><strong>${esc(c.kart_nombre)}</strong><small>${esc(c.plantilla_nombre)} · ${esc(String(c.creado_por).split("@")[0])} · ${horaCorta(c.creado_en)}</small></span>
+      <span class="t">${a.hechos}/${a.total}<small>${c.cerrado_en ? "cerrado" : "abierto"}</small></span>
+      <span class="setup">${a.fallas ? `<span class="chip mal">${a.fallas} falla${a.fallas > 1 ? "s" : ""}</span> ` : ""}${pend.has(c.id) ? '<span class="chip">sin subir</span>' : ""}</span></a>`;
+  }).join("")}</section>`).join("") : '<p class="mute">Todavía no hay checklists. Elige el kart y la lista, y aprieta Empezar.</p>';
+}
+
+// ── Pantalla: un checklist ───────────────────────────────────────────
+async function vistaCheck(id) {
+  let c = locales()[id];
+  try {
+    const { data: r, error: e } = await sb.from("checklists").select("*").eq("id", id).maybeSingle();
+    if (e) throw e;
+    if (r) { c = c ? fusionar(c, r) : r; guardarLocal(c, porSubir().has(id)); }
+  } catch (e) { if (!esRed(e)) throw e; }
+  if (!c) { pintar(`<p><a href="#/checklist">← Checklist</a></p>${error("No encontré ese checklist en este teléfono y no hay señal para buscarlo.")}`); return; }
+  const editable = () => !c.cerrado_en;
+  const itemHtml = (i) => {
+    const marca = i.estado === "ok" ? "ok" : i.estado === "falla" ? "falla" : "";
+    const campo = i.tipo === "check" ? "" : `<input class="valor" data-valor="${esc(i.id)}" ${i.tipo === "valor" ? 'inputmode="decimal"' : ""} value="${esc(i.valor ?? "")}" placeholder="${i.tipo === "valor" ? esc(i.unidad) : "Escribe aquí"}" aria-label="${esc(i.texto)}" ${editable() ? "" : "disabled"}>`;
+    return `<li class="item ${marca}" data-item="${esc(i.id)}">
+      <div class="item-txt">${esc(i.texto)}${i.tipo === "valor" && i.unidad ? ` <span class="mute">(${esc(i.unidad)})</span>` : ""}
+        ${i.por ? `<small>${esc(i.por)} · ${horaCorta(i.en)}</small>` : ""}</div>
+      ${campo}
+      <div class="item-bts">
+        <button type="button" class="b-ok" data-estado="ok" aria-pressed="${i.estado === "ok"}" aria-label="Bien: ${esc(i.texto)}" ${editable() ? "" : "disabled"}>✓</button>
+        <button type="button" class="b-falla" data-estado="falla" aria-pressed="${i.estado === "falla"}" aria-label="Falla: ${esc(i.texto)}" ${editable() ? "" : "disabled"}>✗</button>
+      </div>
+      ${i.estado === "falla" || i.nota ? `<input class="nota" data-nota="${esc(i.id)}" value="${esc(i.nota ?? "")}" placeholder="¿Qué encontraste? ¿Qué se hizo?" aria-label="Nota: ${esc(i.texto)}" ${editable() ? "" : "disabled"}>` : ""}
+    </li>`;
+  };
+  const cabecera = () => {
+    const a = avance(c);
+    return `<div class="avance" role="progressbar" aria-valuemin="0" aria-valuemax="${a.total}" aria-valuenow="${a.hechos}" aria-label="Avance"><i style="width:${a.total ? (100 * a.hechos) / a.total : 0}%"></i></div>
+      <p><strong class="num">${a.hechos}/${a.total}</strong> revisados${a.fallas ? ` · <span class="chip mal">${a.fallas} falla${a.fallas > 1 ? "s" : ""}</span>` : ""}
+      ${c.cerrado_en ? ` · <span class="chip ok">Cerrado por ${esc(c.cerrado_por || "")} a las ${horaCorta(c.cerrado_en)}</span>` : ""}</p>`;
+  };
+  const secciones = () => {
+    const grupos = new Map();
+    for (const i of c.items) { if (!grupos.has(i.seccion)) grupos.set(i.seccion, []); grupos.get(i.seccion).push(i); }
+    return [...grupos].map(([s, is]) => `<h2>${esc(s)}</h2><ul class="items">${is.map(itemHtml).join("")}</ul>`).join("");
+  };
+  pintar(`<p><a href="#/checklist">← Checklist</a></p>
+    <h1>${esc(c.kart_nombre)}</h1>
+    <p class="mute">${esc(c.plantilla_nombre)} · ${esc(fechaLarga(c.fecha))} · empezó ${esc(String(c.creado_por).split("@")[0])} a las ${horaCorta(c.creado_en)}</p>
+    <p data-subida>${textoSubida()}</p>
+    <div id="cab">${cabecera()}</div>
+    <div id="secciones">${secciones()}</div>
+    <h2>Nota general</h2>
+    <textarea id="nota-gral" rows="3" placeholder="Algo más que el equipo deba saber" ${editable() ? "" : "disabled"}>${esc(c.nota ?? "")}</textarea>
+    <div id="cierre" class="fila" style="margin-top:16px"></div>`);
+  const pintarCierre = () => {
+    document.getElementById("cierre").innerHTML = c.cerrado_en
+      ? `<button class="sec" type="button" id="reabrir">Reabrir</button>`
+      : `<button type="button" id="cerrar">Cerrar checklist</button>`;
+    const $c = document.getElementById("cerrar"), $r = document.getElementById("reabrir");
+    if ($c) $c.onclick = () => {
+      const a = avance(c);
+      const falta = a.total - a.hechos;
+      if ((falta || a.fallas) && $c.dataset.ok !== "1") {
+        $c.dataset.ok = "1";
+        $c.textContent = `${falta ? `Faltan ${falta}` : ""}${falta && a.fallas ? " y hay " : ""}${a.fallas ? `${a.fallas} falla${a.fallas > 1 ? "s" : ""}` : ""}: toca de nuevo para cerrar igual`;
+        return;
+      }
+      c = { ...c, cerrado_en: ahora(), cerrado_por: primerNombre(), actualizado_en: ahora() };
+      guardarLocal(c); repintarTodo();
+    };
+    if ($r) $r.onclick = () => { c = { ...c, cerrado_en: null, cerrado_por: null, actualizado_en: ahora() }; guardarLocal(c); repintarTodo(); };
+    if (estado.miembro.rol === "admin") {
+      document.getElementById("cierre").insertAdjacentHTML("beforeend", '<button class="link" type="button" id="borrar-check">Borrar</button>');
+      document.getElementById("borrar-check").onclick = async (e) => {
+        if (e.target.dataset.ok !== "1") { e.target.dataset.ok = "1"; e.target.textContent = "Toca de nuevo para borrar"; return; }
+        const { error: er } = await sb.from("checklists").delete().eq("id", c.id);
+        if (er && !esRed(er)) { aviso(er.message); return; }
+        if (er) { aviso("Sin señal: bórralo cuando vuelva la señal"); return; }
+        const t = locales(); delete t[c.id]; LS.set("checklists", t);
+        const p = porSubir(); p.delete(c.id); LS.set("pendientes", [...p]);
+        location.hash = "#/checklist";
+      };
+    }
+  };
+  const repintarTodo = () => {
+    document.getElementById("cab").innerHTML = cabecera();
+    document.getElementById("secciones").innerHTML = secciones();
+    document.getElementById("nota-gral").disabled = !editable();
+    pintarCierre();
+  };
+  const cambiar = (itemId, cambios) => {
+    c = { ...c, actualizado_en: ahora(), items: c.items.map((i) => (i.id === itemId ? { ...i, ...cambios, por: primerNombre(), en: ahora() } : i)) };
+    guardarLocal(c);
+    const li = $vista.querySelector(`[data-item="${CSS.escape(itemId)}"]`);
+    if (li) li.outerHTML = itemHtml(c.items.find((i) => i.id === itemId));
+    document.getElementById("cab").innerHTML = cabecera();
+  };
+  const $sec = document.getElementById("secciones");
+  $sec.onclick = (e) => {
+    const b = e.target.closest("[data-estado]");
+    if (!b || !editable()) return;
+    const itemId = b.closest("[data-item]").dataset.item;
+    const i = c.items.find((x) => x.id === itemId);
+    const nuevo = i.estado === b.dataset.estado ? null : b.dataset.estado;   // tocar de nuevo lo desmarca
+    cambiar(itemId, { estado: nuevo });
+    if (nuevo === "falla") $vista.querySelector(`[data-nota="${CSS.escape(itemId)}"]`)?.focus();
+  };
+  $sec.onchange = (e) => {
+    const t = e.target;
+    if (t.dataset.valor) {
+      const i = c.items.find((x) => x.id === t.dataset.valor);
+      const v = t.value.trim();
+      cambiar(i.id, { valor: v || null, estado: v ? (i.estado === "falla" ? "falla" : "ok") : i.estado === "ok" ? null : i.estado });
+    }
+    if (t.dataset.nota) cambiar(t.dataset.nota, { nota: t.value.trim() || null });
+  };
+  document.getElementById("nota-gral").onchange = (e) => { c = { ...c, nota: e.target.value.trim() || null, actualizado_en: ahora() }; guardarLocal(c); };
+  pintarCierre();
+  // Si otro mecánico marca algo en el mismo checklist, se ve aquí.
+  const alSubir = (ev) => {
+    if (ev.detail !== c.id || !document.getElementById("secciones")) return;
+    const ultimo = locales()[c.id];
+    if (ultimo && !$vista.contains(document.activeElement?.closest?.("input,textarea") || null)) { c = ultimo; repintarTodo(); }
+  };
+  window.addEventListener("hess:checklist", alSubir);
+  const timer = setInterval(async () => {
+    if (!document.getElementById("secciones") || location.hash !== "#/check/" + id) { clearInterval(timer); window.removeEventListener("hess:checklist", alSubir); return; }
+    if (!navigator.onLine || porSubir().has(id)) return;
+    let r = null;
+    try { ({ data: r } = await sb.from("checklists").select("*").eq("id", id).maybeSingle()); } catch { return; }
+    if (r && (r.actualizado_en || "") > (c.actualizado_en || "")) { c = fusionar(c, r); guardarLocal(c, false); alSubir({ detail: c.id }); }
+  }, 20000);
+  subirPendientes();
+}
+
+// ── Pantalla: editar listas (administradores) ────────────────────────
+async function vistaListas() {
+  if (estado.miembro.rol !== "admin") { pintar("<p>Solo para administradores.</p>"); return; }
+  const { data: ls, error: e } = await sb.from("checklist_plantillas").select("*").order("orden").order("nombre");
+  if (e) { pintar(error(e)); return; }
+  const tarjeta = (l) => `<form class="tarjeta" data-lista="${esc(l?.id || "")}">
+      <div class="campos"><div class="campo"><label>Nombre</label><input name="nombre" required value="${esc(l?.nombre || "")}"></div>
+        <div class="campo"><label>Orden</label><input name="orden" inputmode="numeric" value="${esc(l?.orden ?? ls.length + 1)}"></div></div>
+      <label style="margin-top:10px">Puntos</label>
+      <textarea name="texto" rows="${Math.min(24, Math.max(8, (l?.texto || "").split("\n").length + 1))}" required>${esc(l?.texto || "# Sección\nPunto a revisar\nPresión DI = psi\nComentarios = texto")}</textarea>
+      <p class="mute" data-cuenta></p>
+      <div class="fila"><label class="nr" style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="activo" style="width:auto;min-height:0" ${l?.activo === false ? "" : "checked"}> Se usa</label>
+        <button type="submit">${l ? "Guardar" : "Crear lista"}</button></div>
+    </form>`;
+  pintar(`<p><a href="#/checklist">← Checklist</a></p><h1>Editar listas</h1>
+    <div class="tarjeta suave"><p><strong>Cómo se escribe una lista</strong>: un punto por línea.</p>
+      <ul><li><code># Frenos</code> abre una sección.</li><li><code>Pedal firme</code> es un punto para marcar ✓ o ✗.</li>
+      <li><code>Presión DI = psi</code> pide un número con su unidad.</li><li><code>Comentarios del piloto = texto</code> pide una nota escrita.</li></ul>
+      <p class="mute">Cambiar una lista no cambia los checklists ya hechos.</p></div>
+    ${ls.map(tarjeta).join("")}
+    <h2>Lista nueva</h2>${tarjeta(null)}`);
+  const contar = (f) => { const its = parsearLista(f.texto.value); f.querySelector("[data-cuenta]").textContent = `${its.length} puntos en ${new Set(its.map((i) => i.seccion)).size} secciones.`; };
+  $vista.querySelectorAll("form[data-lista]").forEach((f) => {
+    contar(f);
+    f.texto.oninput = () => contar(f);
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fila = { nombre: f.nombre.value.trim(), orden: parseInt(f.orden.value, 10) || 0, texto: f.texto.value.trim(), activo: f.activo.checked, actualizado_en: ahora() };
+      if (!parsearLista(fila.texto).length) { aviso("La lista no tiene puntos"); return; }
+      const q = f.dataset.lista ? sb.from("checklist_plantillas").update(fila).eq("id", f.dataset.lista) : sb.from("checklist_plantillas").insert(fila);
+      const { error: er } = await q;
+      if (er) aviso(er.code === "23505" ? "Ya hay una lista con ese nombre" : er.message);
+      else { aviso("Lista guardada"); LS.set("listas", null); vistaListas(); }
+    };
+  });
+}
+
 // ── Arranque y navegación ────────────────────────────────────────────
 async function render() {
   if (!estado.sesion) return vistaEntrar();
   if (estado.miembro === undefined) {
-    const { data } = await sb.from("miembros").select("*").eq("email", (estado.sesion.user.email || "").toLowerCase()).maybeSingle();
-    estado.miembro = data || null;
+    const correo = (estado.sesion.user.email || "").toLowerCase();
+    const { data, error: e } = await sb.from("miembros").select("*").eq("email", correo).maybeSingle();
+    const guardado = LS.get("miembro", null);
+    if (e && esRed(e) && guardado?.email === correo) estado.miembro = guardado;   // sin señal: el último conocido
+    else { estado.miembro = data || null; LS.set("miembro", data || null); }
   }
   if (!estado.miembro) return vistaNoAutorizado();
   const r = ruta();
   document.getElementById("nav").hidden = false;
   document.getElementById("nav-equipo").hidden = estado.miembro.rol !== "admin";
-  document.querySelectorAll("nav a").forEach((a) => a.toggleAttribute("aria-current", a.getAttribute("href") === "#/" + r.nombre) || a.removeAttribute("aria-current"));
-  document.querySelectorAll("nav a").forEach((a) => (a.getAttribute("href") === "#/" + r.nombre ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  const seccion = { tanda: "tandas", check: "checklist", listas: "checklist" }[r.nombre] || r.nombre;
+  document.querySelectorAll("nav a").forEach((a) => (a.getAttribute("href") === "#/" + seccion ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   try {
     if (r.nombre === "subir") await vistaSubir();
     else if (r.nombre === "tanda") await vistaTanda(r.partes[0]);
     else if (r.nombre === "versus") await vistaVersus(r.q);
     else if (r.nombre === "equipo") await vistaEquipo();
     else if (r.nombre === "cuenta") vistaClave(false);
+    else if (r.nombre === "checklist") await vistaChecklist();
+    else if (r.nombre === "check") await vistaCheck(r.partes[0]);
+    else if (r.nombre === "listas") await vistaListas();
     else await vistaTandas();
   } catch (e) {
-    pintar(error(e));
+    pintar(esRed(e) ? `${error("Sin señal. Esta pantalla necesita conexión.")}<p>El <a href="#/checklist">checklist</a> funciona sin señal.</p>` : error(e));
   }
 }
 
@@ -677,9 +1047,12 @@ sb.auth.onAuthStateChange((evento, sesion) => {
     setTimeout(render, 0);
   }
 });
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => {});
 (async () => {
-  const { data } = await sb.auth.getSession();
-  estado.sesion = data.session;
+  const { data, error: e } = await sb.auth.getSession();
+  // Sin señal y con la sesión vencida, se sigue con la guardada: el checklist se sube cuando vuelva la señal.
+  estado.sesion = data.session || (esRed(e) || !navigator.onLine ? sesionGuardada() : null);
   if (/access_token=|error_code=|error=|code=/.test(location.hash + location.search)) history.replaceState(null, "", location.pathname + "#/tandas");
   render();
+  programarSubida(2000);
 })();
