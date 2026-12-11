@@ -865,7 +865,7 @@ async function vistaCheck(id) {
         <button type="button" class="b-ok" data-estado="ok" aria-pressed="${i.estado === "ok"}" aria-label="Bien: ${esc(i.texto)}" ${editable() ? "" : "disabled"}>✓</button>
         <button type="button" class="b-falla" data-estado="falla" aria-pressed="${i.estado === "falla"}" aria-label="Falla: ${esc(i.texto)}" ${editable() ? "" : "disabled"}>✗</button>
       </div>
-      ${i.estado === "falla" || i.nota ? `<input class="nota" data-nota="${esc(i.id)}" value="${esc(i.nota ?? "")}" placeholder="¿Qué encontraste? ¿Qué se hizo?" aria-label="Nota: ${esc(i.texto)}" ${editable() ? "" : "disabled"}>` : ""}
+      ${i.estado === "falla" || i.nota ? `<input class="nota" data-nota="${esc(i.id)}" value="${esc(i.nota ?? "")}" placeholder="Nota (opcional): qué se encontró o qué se hizo" aria-label="Nota: ${esc(i.texto)}" ${editable() ? "" : "disabled"}>` : ""}
     </li>`;
   };
   const cabecera = () => {
@@ -896,9 +896,10 @@ async function vistaCheck(id) {
     if ($c) $c.onclick = () => {
       const a = avance(c);
       const falta = a.total - a.hechos;
-      if ((falta || a.fallas) && $c.dataset.ok !== "1") {
+      // Las fallas no piden nota ni confirmación: solo se avisa si quedan puntos sin revisar.
+      if (falta && $c.dataset.ok !== "1") {
         $c.dataset.ok = "1";
-        $c.textContent = `${falta ? `Faltan ${falta}` : ""}${falta && a.fallas ? " y hay " : ""}${a.fallas ? `${a.fallas} falla${a.fallas > 1 ? "s" : ""}` : ""}: toca de nuevo para cerrar igual`;
+        $c.textContent = `Faltan ${falta}: toca de nuevo para cerrar igual`;
         return;
       }
       c = { ...c, cerrado_en: ahora(), cerrado_por: primerNombre(), actualizado_en: ahora() };
@@ -938,8 +939,7 @@ async function vistaCheck(id) {
     const itemId = b.closest("[data-item]").dataset.item;
     const i = c.items.find((x) => x.id === itemId);
     const nuevo = i.estado === b.dataset.estado ? null : b.dataset.estado;   // tocar de nuevo lo desmarca
-    cambiar(itemId, { estado: nuevo });
-    if (nuevo === "falla") $vista.querySelector(`[data-nota="${CSS.escape(itemId)}"]`)?.focus();
+    cambiar(itemId, { estado: nuevo });   // la nota es opcional: no se abre el teclado solo
   };
   $sec.onchange = (e) => {
     const t = e.target;
