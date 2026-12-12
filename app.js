@@ -1,5 +1,6 @@
 // HESS Racing · app del equipo. Módulo 1: telemetría (subir, ver, comparar) y equipo.
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+import { GALERIA } from "./galeria.js";
 
 // Si el link del correo trae un error (vencido, ya usado…), se guarda antes de que Supabase limpie la dirección.
 const errorDelLink = (() => {
@@ -182,8 +183,8 @@ function vistaEntrar() {
   document.getElementById("nav").hidden = true;
   document.querySelector(".barra").hidden = true;   // el logo va en la foto
   pintar(`<section class="acceso">
-    <div class="acceso-foto"><picture><source media="(max-width:700px)" srcset="img/salida-box-900.jpg"><img src="img/salida-box.jpg" alt="Kart de HESS Racing en el box, listo para salir a pista"></picture>
-      <div><img class="placa" src="img/logo-placa.png" alt="Logo HESS Racing"><h1>HESS Racing</h1><p>Equipo chileno de karting · desde 1994</p></div></div>
+    <div class="acceso-foto">${fotoResp(GALERIA.entrada)}
+      <div><img class="placa" src="img/logo-placa.png" alt="Logo HESS Racing"><h1>HESS Racing</h1></div></div>
     <div class="acceso-form">
     <h2>Entrar</h2>
     ${errorDelLink ? error(errorDelLink) : ""}
@@ -1391,16 +1392,12 @@ function fichaDesdeTanda(fila) {
 }
 
 // ── Pantalla: Inicio ─────────────────────────────────────────────────
-const FOTOS_GALERIA = [
-  ["salida-box", "El 314 listo para salir"], ["314-rotax", "El 314 en el box"], ["coach-kart", "Coaching antes de la tanda"],
-  ["podio-rmc-2025", "Podio del Rotax Max Challenge Chile 2025"],
-  ["podio-super-master", "Fernando Guzzi gana la DD2 Super Master con HESS · Sudamericano 2024"],
-  ["pasaje-sarno-2024", "Eduardo Ávila gana la DD2 Master y su pasaje a Sarno · Sudamericano 2024"],
-  ["podio-sudamericano-2024", "Rafael Ovando gana la Master Max con HESS · Sudamericano 2024"],
-  ["pasajes-sarno-box", "Dos pasajes a la Grand Final de Sarno, celebración en el box"],
-  ["coach-piloto", "Antes de salir a pista"], ["314-retrato", "El 314"], ["314-caballete", "Revisión en el caballete"],
-  ["copa-praga", "Copa en la época Praga"], ["epoca-praga", "El equipo en la época Praga"], ["box-314-praga", "El 314 en la época Praga"],
-];
+// Fotos: catálogo en galeria.js (lo arma app/sincronizar_galeria.py). Cada foto en img/galeria/<clave>.jpg y una chica <clave>-m.jpg.
+const FOTOS = GALERIA.capitulos.flatMap((c) => c.fotos.map(([k, t, w, h]) => ({ k, t, w, h, cap: c.titulo + (c.lugar ? " · " + c.lugar : "") })));
+const FOTO = Object.fromEntries(FOTOS.map((f) => [f.k, f]));
+const imgFoto = (k, chica) => `img/galeria/${k}${chica ? "-m" : ""}.jpg`;
+// Foto que se adapta: la chica en el teléfono y la grande en el computador.
+const fotoResp = (k, lazy) => `<picture><source media="(max-width:700px)" srcset="${imgFoto(k, true)}"><img src="${imgFoto(k)}" alt="${esc(FOTO[k].t)}" width="${FOTO[k].w}" height="${FOTO[k].h}"${lazy ? ' loading="lazy"' : ""}></picture>`;
 const HITOS = [
   ["1975", "Héctor, subcampeón sudamericano Junior"], ["1994", "Héctor funda HESS como preparador"],
   ["2024", "Sudamericano Rotax en Las Perdices: tres categorías ganadas y dos pasajes a la Grand Final"],
@@ -1424,9 +1421,9 @@ function vistaInicio() {
   const cuenta = cuentaGrandFinal();
   const acceso = (href, ico, t, sub, prin) => `<a class="acc${prin ? " prin" : ""}" href="${href}"><svg viewBox="0 0 32 32" aria-hidden="true">${ICONOS[ico]}</svg><div><b>${t}</b><span>${sub}</span></div></a>`;
   pintar(`<div class="inicio">
-    <section class="hero"><picture><source media="(max-width:700px)" srcset="img/en-pista-900.jpg"><img src="img/en-pista.jpg" alt="Dos karts de HESS Racing en pista, el 445 y el 327"></picture>
+    <section class="hero">${fotoResp(GALERIA.portada)}
       <div class="txt"><img class="placa" src="img/logo-placa.png" alt="Logo HESS Racing">
-        <h1>HESS Racing</h1><p class="sub">Equipo chileno de karting · desde 1994</p>
+        <h1>HESS Racing</h1>
         ${cuenta ? `<p class="cuenta">${cuenta}</p>` : ""}</div></section>
     <div class="hola"><h2>Hola, ${esc(primerNombre())}</h2><p><span data-subida>${textoSubida()}</span> <span id="hoy-check" class="mute"></span></p></div>
     <div class="accesos" role="navigation" aria-label="Accesos">
@@ -1436,24 +1433,100 @@ function vistaInicio() {
       ${acceso("#/tandas", "tandas", "Tandas", "Tiempos y análisis")}
     </div>
     <section class="legado"><div class="in2">
-      <div class="collage"><img class="a" src="img/legado-kart-1.jpg" alt="Héctor Sotomayor en su kart con el número 1" loading="lazy">
-        <img class="b" src="img/legado-retrato.jpg" alt="Héctor Sotomayor" loading="lazy"></div>
+      <div class="collage">${GALERIA.historia.slice(0, 2).map((k, i) => `<button type="button" class="${"ab"[i]}" data-h="${i}"><img src="${imgFoto(k, true)}" alt="${esc(FOTO[k].t)}" loading="lazy"></button>`).join("")}</div>
       <div><h2>Desde 1994</h2>
         <p>Héctor Sotomayor (1961–2016) fue piloto antes que preparador: subcampeón sudamericano Junior en 1975, siete veces campeón nacional de karting y corrió dos sudamericanos con Ayrton Senna. Después de correr en la Fórmula Tres chilena volvió al karting en 1994 con su propio equipo: HESS. Hoy lo dirige Enzo, con Diego.</p>
         <ol class="hitos">${HITOS.map(([a, t]) => `<li><b>${a}</b><span>${t}</span></li>`).join("")}</ol></div>
     </div></section>
     <section class="galeria" aria-labelledby="gal-t">
-      <div class="cab"><h2 id="gal-t">En pista y en el box</h2><div class="bot"><button type="button" class="sec" data-g="-1" aria-label="Foto anterior">‹</button><button type="button" class="sec" data-g="1" aria-label="Foto siguiente">›</button></div></div>
-      <div class="tira" tabindex="0" aria-label="Fotos del equipo">${FOTOS_GALERIA.map(([f, t]) => `<figure><img src="img/${f}.jpg" alt="${esc(t)}" loading="lazy"><figcaption>${esc(t)}</figcaption></figure>`).join("")}</div>
+      <div class="cab"><h2 id="gal-t">Galería</h2><a class="mas" href="#/galeria">Ver las ${FOTOS.length} fotos ›</a></div>
+      <div class="tira" tabindex="0" aria-label="Fotos destacadas del equipo">${GALERIA.tira.map((k, i) => `<figure><button type="button" data-i="${i}"><img src="${imgFoto(k, true)}" alt="${esc(FOTO[k].t)}" width="${FOTO[k].w}" height="${FOTO[k].h}" loading="lazy"></button><figcaption>${esc(FOTO[k].t)}</figcaption></figure>`).join("")}</div>
     </section>
-    <p class="creditos">Fotos: WeMakeFilms!, Beto Ruz y Lampito.com.</p>
+    <p class="creditos">${esc(GALERIA.creditos)} Los derechos son de sus autores.</p>
   </div>`, true);
   const tira = document.querySelector(".tira");
   const mover = (d) => tira.scrollBy({ left: d * tira.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  document.querySelectorAll(".galeria [data-g]").forEach((b) => (b.onclick = () => mover(+b.dataset.g)));
   tira.onkeydown = (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); mover(e.key === "ArrowRight" ? 1 : -1); } };
+  const destacadas = GALERIA.tira.map((k) => FOTO[k]);
+  tira.onclick = (e) => { const b = e.target.closest("button[data-i]"); if (b) abrirVisor(destacadas, +b.dataset.i, b); };
+  const historia = GALERIA.historia.map((k) => FOTO[k]);
+  document.querySelector(".collage").onclick = (e) => { const b = e.target.closest("button[data-h]"); if (b) abrirVisor(historia, +b.dataset.h, b); };
   checklistsDeHoy();
 }
+// ── Pantalla: Galería ────────────────────────────────────────────────
+function vistaGaleria() {
+  const caps = GALERIA.capitulos.filter((c) => c.fotos.length);
+  pintar(`<div class="galeria-pag">
+    <header class="gal-cab"><div class="in3"><p class="kick">#HSxSiempre</p><h1>Galería</h1><p>${FOTOS.length} fotos del equipo, de Héctor a la Grand Final.</p></div></header>
+    <div class="chips" role="group" aria-label="Capítulos"><button type="button" aria-pressed="true" data-cap="">Todas</button>${caps.map((c) => `<button type="button" aria-pressed="false" data-cap="${c.id}">${esc(c.titulo)}</button>`).join("")}</div>
+    <div class="gal-cuerpo">${caps.map((c) => `
+      <section class="cap" data-id="${c.id}" aria-labelledby="cap-${c.id}">
+        <div class="cap-cab"><h2 id="cap-${c.id}">${esc(c.titulo)}</h2><span>${c.lugar ? esc(c.lugar) + " · " : ""}${c.fotos.length} fotos</span></div>
+        <div class="rejilla">${c.fotos.map(([k, t, w, h]) => `<button type="button" class="foto" style="--r:${(w / h).toFixed(3)}" data-k="${k}"><img src="${imgFoto(k, true)}" alt="${esc(t)}" width="${w}" height="${h}" loading="lazy"><span class="ley" aria-hidden="true">${esc(t)}</span></button>`).join("")}</div>
+      </section>`).join("")}
+    </div>
+    <p class="creditos">${esc(GALERIA.creditos)} Los derechos son de sus autores.</p>
+  </div>`, true);
+  window.scrollTo(0, 0);   // se llega desde abajo del Inicio
+  const chips = document.querySelectorAll(".chips button");
+  chips.forEach((b) => (b.onclick = () => {
+    chips.forEach((x) => x.setAttribute("aria-pressed", x === b));
+    document.querySelectorAll(".cap").forEach((s) => (s.hidden = !!b.dataset.cap && s.dataset.id !== b.dataset.cap));
+  }));
+  document.querySelector(".gal-cuerpo").onclick = (e) => {
+    const b = e.target.closest(".foto"); if (!b) return;
+    const vis = [...document.querySelectorAll(".cap:not([hidden]) .foto")].map((x) => FOTO[x.dataset.k]);
+    abrirVisor(vis, vis.findIndex((f) => f.k === b.dataset.k), b);
+  };
+}
+// Visor a pantalla completa: flechas o deslizar para pasar de foto, Esc o × para cerrar.
+let visor = null;
+function abrirVisor(lista, pos, desde) {
+  if (!visor) {
+    document.body.insertAdjacentHTML("beforeend", `<div class="lb" id="visor" role="dialog" aria-modal="true" aria-label="Foto en grande" hidden>
+      <div class="lb-top"><span class="lb-n"></span><button type="button" class="lb-x" aria-label="Cerrar">×</button></div>
+      <figure class="lb-fig"><img alt=""></figure>
+      <div class="lb-pie"><b></b><span></span><p class="pista">Desliza hacia el lado para ver la siguiente</p></div>
+      <button type="button" class="lb-nav lb-ant" aria-label="Foto anterior">‹</button>
+      <button type="button" class="lb-nav lb-sig" aria-label="Foto siguiente">›</button></div>`);
+    visor = { el: document.getElementById("visor"), lista: [], pos: 0, desde: null, x0: null };
+    const v = visor, el = v.el;
+    const cerrar = () => { el.hidden = true; document.documentElement.style.overflow = ""; v.desde?.focus(); };
+    const mover = (d) => { v.pos = (v.pos + d + v.lista.length) % v.lista.length; pintarVisor(); };
+    v.cerrar = cerrar;
+    el.querySelector(".lb-x").onclick = cerrar;
+    el.querySelector(".lb-ant").onclick = () => mover(-1);
+    el.querySelector(".lb-sig").onclick = () => mover(1);
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") cerrar();
+      else if (e.key === "ArrowRight") mover(1);
+      else if (e.key === "ArrowLeft") mover(-1);
+      else if (e.key === "Tab") {   // el foco no sale del visor
+        const bs = [...el.querySelectorAll("button")].filter((x) => x.offsetParent);
+        if (e.shiftKey && document.activeElement === bs[0]) { e.preventDefault(); bs.at(-1).focus(); }
+        else if (!e.shiftKey && document.activeElement === bs.at(-1)) { e.preventDefault(); bs[0].focus(); }
+      }
+    });
+    el.addEventListener("pointerdown", (e) => { v.x0 = e.clientX; });
+    el.addEventListener("pointerup", (e) => { if (v.x0 !== null && Math.abs(e.clientX - v.x0) > 50) mover(e.clientX < v.x0 ? 1 : -1); v.x0 = null; });
+    el.querySelector(".lb-fig").addEventListener("click", (e) => { if (e.target.tagName !== "IMG") cerrar(); });
+    window.addEventListener("hashchange", () => { if (!el.hidden) { el.hidden = true; document.documentElement.style.overflow = ""; } });
+  }
+  Object.assign(visor, { lista, pos: Math.max(0, pos), desde });
+  pintarVisor();
+  visor.el.hidden = false; document.documentElement.style.overflow = "hidden";
+  visor.el.querySelector(".lb-x").focus();
+}
+function pintarVisor() {
+  const { el, lista, pos } = visor, f = lista[pos];
+  el.querySelector(".lb-n").textContent = `${pos + 1} / ${lista.length}`;
+  const img = el.querySelector(".lb-fig img");
+  img.src = imgFoto(f.k); img.alt = f.t; img.width = f.w; img.height = f.h;
+  el.querySelector(".lb-pie b").textContent = f.t;
+  el.querySelector(".lb-pie span").textContent = f.cap;
+  for (const j of [pos - 1, pos + 1]) if (lista[j]) new Image().src = imgFoto(lista[j].k);
+}
+
 // Cuántos checklists hay hoy (los del servidor y los guardados en este teléfono).
 async function checklistsDeHoy() {
   const hoy = hoyIso(), todos = new Map();
@@ -1496,6 +1569,7 @@ async function render() {
     else if (r.nombre === "listas") await vistaListas();
     else if (r.nombre === "setup") await (r.partes[0] ? vistaFicha(r.partes[0], r.partes[1]) : vistaSetup());
     else if (r.nombre === "tandas") await vistaTandas();
+    else if (r.nombre === "galeria") vistaGaleria();
     else await vistaInicio();
   } catch (e) {
     pintar(esRed(e) ? `${error("Sin señal. Esta pantalla necesita conexión.")}<p>El <a href="#/checklist">checklist</a> y el <a href="#/setup">setup</a> funcionan sin señal.</p>` : error(e));
