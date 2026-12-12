@@ -256,8 +256,8 @@ function vistaClave(obligatoria) {
     estado.miembro.debe_cambiar_clave = false;
     aviso("Contraseña guardada");
     if (!obligatoria) { b.disabled = false; e.target.reset(); }
-    else if (location.hash === "#/tandas") render();
-    else location.hash = "#/tandas";
+    else if (location.hash === "#/inicio") render();
+    else location.hash = "#/inicio";
   };
 }
 function vistaNoAutorizado() {
@@ -1582,7 +1582,7 @@ sb.auth.onAuthStateChange((evento, sesion) => {
   estado.sesion = sesion;
   if (antes !== !!sesion) {
     estado.miembro = undefined; estado.pilotos = null;
-    if (!sesion) history.replaceState(null, "", location.pathname + "#/tandas");  // el próximo que entre parte en Tandas
+    if (!sesion) history.replaceState(null, "", location.pathname + "#/inicio");  // el próximo que entre parte en el Inicio
     setTimeout(render, 0);
   }
 });
@@ -1591,7 +1591,7 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
   const { data, error: e } = await sb.auth.getSession();
   // Sin señal y con la sesión vencida, se sigue con la guardada: el checklist se sube cuando vuelva la señal.
   estado.sesion = data.session || (esRed(e) || !navigator.onLine ? sesionGuardada() : null);
-  if (/access_token=|error_code=|error=|code=/.test(location.hash + location.search)) history.replaceState(null, "", location.pathname + "#/tandas");
+  if (/access_token=|error_code=|error=|code=/.test(location.hash + location.search)) history.replaceState(null, "", location.pathname + "#/inicio");
   render();
   programarSubida(2000);
 })();
