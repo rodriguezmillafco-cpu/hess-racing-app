@@ -179,14 +179,22 @@ function grafico(div, { series, xmax, marcas = [], cero = false, unidad = "" }) 
 const marcasCurvas = (curvas) => (curvas || []).map((c) => ({ x: c.apex_m, label: "C" + c.n }));
 
 // ── Entrar ────────────────────────────────────────────────────────────
+// Rol Piloto: ve el setup y el checklist pero no los cambia (para que nadie mueva algo por error).
+// Puede subir su telemetría; el setup de esa tanda sale de su ficha. La base de datos aplica la misma regla (0006).
+const puedeEditar = () => !!estado.miembro && estado.miembro.rol !== "piloto";
+const avisoSoloVer = (que) => `<p class="solo-ver"><span>Tu perfil es <b>Piloto</b>: puedes ver ${que}, pero no hacer cambios. Si algo está mal, avísale a un mecánico o a Enzo.</span></p>`;
+
 function vistaEntrar() {
   document.getElementById("nav").hidden = true;
+  document.getElementById("nav-visita").hidden = true;
   document.querySelector(".barra").hidden = true;   // el logo va en la foto
   pintar(`<section class="acceso">
     <div class="acceso-foto">${fotoResp(GALERIA.entrada)}
       <div><img class="placa" src="img/logo-placa.png" alt="Logo HESS Racing"><h1>HESS Racing</h1></div></div>
     <div class="acceso-form">
+    <p class="volver"><a href="#/inicio">← Volver al inicio</a></p>
     <h2>Entrar</h2>
+    <p class="mute">Solo para el equipo: checklist, setup, telemetría y tandas.</p>
     ${errorDelLink ? error(errorDelLink) : ""}
     <form id="f-clave" class="tarjeta">
       <label for="correo">Correo</label>
@@ -347,14 +355,16 @@ async function vistaSubir() {
           <select id="p-${i}" data-k="piloto_id"><option value="">Elegir…</option>${ps.map((p) => `<option value="${esc(p.id)}" ${(it.setup.piloto_id || sugerido?.id) === p.id ? "selected" : ""}>${esc(p.nombre_corto)}</option>`).join("")}</select></div>
         ${htmlSetup(it.setup, it.nr, i)}
       </div>
-      ${datosSetup && it.setup.piloto_id ? `<p class="desde">Setup tomado de la ficha de <strong>${esc(nombrePiloto(it.setup.piloto_id))}</strong>. Cambia solo lo que fue distinto en esta tanda.</p>
+      ${datosSetup && it.setup.piloto_id && !puedeEditar() ? `<p class="desde">Setup tomado de la ficha de <strong>${esc(nombrePiloto(it.setup.piloto_id))}</strong>. Tu perfil es Piloto: el setup no se puede cambiar aquí. Si algo fue distinto en esta tanda, un mecánico lo corrige después en la tanda.</p>` : ""}
+      ${datosSetup && it.setup.piloto_id && puedeEditar() ? `<p class="desde">Setup tomado de la ficha de <strong>${esc(nombrePiloto(it.setup.piloto_id))}</strong>. Cambia solo lo que fue distinto en esta tanda.</p>
         <label class="guardar-ficha"><input type="checkbox" data-guardar="${i}" ${it.guardarFicha ? "checked" : ""}> <span>Guardar en la ficha de ${esc(nombrePiloto(it.setup.piloto_id))} lo que cambie aquí
           <small class="mute" data-dif="${i}">${esc(textoDif(it))}</small></span></label>` : ""}
-      ${i > 0 ? `<p style="margin-top:10px"><button class="sec" type="button" data-copiar="${i}">Copiar setup de la tanda anterior</button></p>` : ""}
+      ${i > 0 && puedeEditar() ? `<p style="margin-top:10px"><button class="sec" type="button" data-copiar="${i}">Copiar setup de la tanda anterior</button></p>` : ""}
     </div>`;
   };
   const repintar = () => {
     $items.innerHTML = items.map(tarjeta).join("");
+    if (!puedeEditar()) $items.querySelectorAll("[data-k]:not([data-k=piloto_id]), [data-nr]").forEach((x) => (x.disabled = true));
     document.getElementById("acciones").hidden = !items.some((it) => it.estado === "listo");
     let otraVez = false;
     items.forEach((it, i) => {
@@ -392,7 +402,7 @@ async function vistaSubir() {
 
   async function agregar(files) {
     for (const f of files) {
-      const it = { nombre: f.name, file: f, estado: "analizando", setup: {}, nr: new Set(), tocados: new Set(), guardarFicha: true };
+      const it = { nombre: f.name, file: f, estado: "analizando", setup: {}, nr: new Set(), tocados: new Set(), guardarFicha: puedeEditar() };
       items.push(it);
       repintar();
       try {
@@ -486,9 +496,10 @@ async function vistaTanda(id) {
     </div>
     ${bits && bits.length ? `<h2>Bitácoras</h2><div class="fila">${bits.map((b) => `<button class="sec" type="button" data-bit="${esc(b.html_path)}">${esc(b.titulo)}</button>`).join("")}</div><div id="bitacora"></div>` : ""}
     <h2>Setup de la tanda</h2>
-    <form id="f-setup" class="tarjeta suave"><div class="campos">
+    ${puedeEditar() ? "" : avisoSoloVer("el setup de esta tanda")}
+    <form id="f-setup" class="tarjeta suave"><fieldset class="sin-marco" ${puedeEditar() ? "" : "disabled"}><div class="campos">
       ${htmlSetup(t, new Set(t.no_registrado || []), "s")}
-    </div>${t.presion_frio && RUEDAS.every(([c]) => t[c] === null) ? `<p class="mute">Antes se anotó una sola presión para todas las gomas: ${esc(t.presion_frio)}.</p>` : ""}<p style="margin-top:12px"><button type="submit">Guardar setup</button> ${pendientesSetup(t) ? `<span class="chip mal">Faltan ${pendientesSetup(t)}</span>` : '<span class="chip ok">Completo</span>'}</p></form>
+    </div></fieldset>${t.presion_frio && RUEDAS.every(([c]) => t[c] === null) ? `<p class="mute">Antes se anotó una sola presión para todas las gomas: ${esc(t.presion_frio)}.</p>` : ""}<p style="margin-top:12px">${puedeEditar() ? '<button type="submit">Guardar setup</button> ' : ""}${pendientesSetup(t) ? `<span class="chip mal">Faltan ${pendientesSetup(t)}</span>` : '<span class="chip ok">Completo</span>'}</p></form>
     <h2>Vueltas</h2>
     <div class="scroll"><table><thead><tr><th>Vuelta</th><th class="n">Tiempo</th><th class="n">Dif.</th><th>Tipo</th><th class="n">Dist. GPS</th><th>Nota</th></tr></thead><tbody>
       ${(a.vueltas || []).map((v) => `<tr class="${v.vuelta === "V" + mejorN ? "mejor" : v.tipo === "lanzada" ? "" : "apagada"}"><td>${esc(v.vuelta)}</td><td class="n">${esc(v.tiempo)}</td><td class="n">${v.dif_mejor_s === null ? "" : "+" + num(v.dif_mejor_s, 3)}</td><td>${esc(v.tipo)}</td><td class="n">${num(v.distancia_m, 0)} m</td><td>${esc(v.nota)}</td></tr>`).join("")}
@@ -872,7 +883,8 @@ window.addEventListener("online", () => programarSubida(500));
 async function vistaChecklist() {
   pintar(`<div class="entre"><h1>Checklist</h1>${estado.miembro.rol === "admin" ? '<a class="boton sec" href="#/listas">Editar listas</a>' : ""}</div>
     <p data-subida>${textoSubida()}</p>
-    <form id="f-nuevo" class="tarjeta suave"><h3>Empezar un checklist</h3><div class="campos">
+    ${puedeEditar() ? "" : avisoSoloVer("los checklists")}
+    <form id="f-nuevo" class="tarjeta suave" ${puedeEditar() ? "" : "hidden"}><h3>Empezar un checklist</h3><div class="campos">
       <div class="campo"><label for="n-kart">Kart</label><select id="n-kart" required><option value="">Cargando…</option></select></div>
       <div class="campo"><label for="n-lista">Lista</label><select id="n-lista" required></select></div>
     </div><p style="margin-top:12px"><button type="submit">Empezar</button></p></form>
@@ -928,7 +940,7 @@ async function vistaCheck(id) {
     if (r) { c = c ? fusionar(c, r) : r; guardarLocal(c, porSubir().has(id)); }
   } catch (e) { if (!esRed(e)) throw e; }
   if (!c) { pintar(`<p><a href="#/checklist">← Checklist</a></p>${error("No encontré ese checklist en este teléfono y no hay señal para buscarlo.")}`); return; }
-  const editable = () => !c.cerrado_en;
+  const editable = () => !c.cerrado_en && puedeEditar();
   const itemHtml = (i) => {
     const marca = i.estado === "ok" ? "ok" : i.estado === "falla" ? "falla" : "";
     const campo = i.tipo === "check" ? "" : `<input class="valor" data-valor="${esc(i.id)}" ${i.tipo === "valor" ? 'inputmode="decimal"' : ""} value="${esc(i.valor ?? "")}" placeholder="${i.tipo === "valor" ? esc(i.unidad) : "Escribe aquí"}" aria-label="${esc(i.texto)}" ${editable() ? "" : "disabled"}>`;
@@ -956,6 +968,7 @@ async function vistaCheck(id) {
   };
   pintar(`<p><a href="#/checklist">← Checklist</a></p>
     <h1>${esc(c.kart_nombre)}</h1>
+    ${puedeEditar() ? "" : avisoSoloVer("este checklist")}
     <p class="mute">${esc(c.plantilla_nombre)} · ${esc(fechaLarga(c.fecha))} · empezó ${esc(String(c.creado_por).split("@")[0])} a las ${horaCorta(c.creado_en)}</p>
     <p data-subida>${textoSubida()}</p>
     <div id="cab">${cabecera()}</div>
@@ -964,6 +977,7 @@ async function vistaCheck(id) {
     <textarea id="nota-gral" rows="3" placeholder="Algo más que el equipo deba saber" ${editable() ? "" : "disabled"}>${esc(c.nota ?? "")}</textarea>
     <div id="cierre" class="fila" style="margin-top:16px"></div>`);
   const pintarCierre = () => {
+    if (!puedeEditar()) return;
     document.getElementById("cierre").innerHTML = c.cerrado_en
       ? `<button class="sec" type="button" id="reabrir">Reabrir</button>`
       : `<button type="button" id="cerrar">Cerrar checklist</button>`;
@@ -1202,7 +1216,7 @@ async function vistaFicha(pilotoId, pestana) {
   const cabeza = `<p><a href="#/setup">← Setup</a></p><h1>${esc(p.nombre_corto)}</h1>${tabs}<p data-subida>${textoSubida()}</p>`;
   const quien = (x) => esc(x.por_nombre || String(x.por || "").split("@")[0]);
 
-  if (pestana === "cambiar") return fichaCambiar(p, ficha, base);
+  if (pestana === "cambiar") { if (puedeEditar()) return fichaCambiar(p, ficha, base); history.replaceState(null, "", base); pestana = undefined; }
   // Cuando termina de subirse lo anotado, se vuelve a pintar (sin interrumpir un formulario a medio llenar).
   const ruta = location.hash;
   window.addEventListener("hess:setup-subido", () => { if (location.hash === ruta && !document.getElementById("f-guardar")) vistaFicha(pilotoId, pestana); }, { once: true });
@@ -1215,7 +1229,7 @@ async function vistaFicha(pilotoId, pestana) {
   const totalCamber = ficha.camber_izq != null && ficha.camber_der != null ? `<div class="campo-ver"><span>Cámber total</span><b>${esc(mostrarCampo("camber_izq", +ficha.camber_izq + +ficha.camber_der))}</b></div>` : "";
   pintar(`${cabeza}
     <p class="mute">${ult ? `Setup actual · cambiado ${esc(cuandoCorto(ult.en))} por ${quien(ult)}` : "Todavía no se ha anotado nada. Lo que se anote queda guardado hasta que alguien lo cambie."}</p>
-    <p class="fila"><a class="boton" href="${base}/cambiar">Cambiar setup</a></p>
+    ${puedeEditar() ? `<p class="fila"><a class="boton" href="${base}/cambiar">Cambiar setup</a></p>` : avisoSoloVer("el setup")}
     ${SECCIONES_FICHA.map(([s, cs]) => `<h2>${esc(s)}</h2><div class="campos-ver">${cs.map(([k, l, t]) =>
       `<div class="campo-ver${t === "nota" || t === "ruedas" ? " ancho" : ""}"><span>${esc(l)}</span>${t === "nota" ? `<p>${esc(ficha.notas || "—")}</p>` : valorHtml(k, t)}</div>${k === "camber_der" ? totalCamber : ""}`).join("")}</div>`).join("")}
     <h2>Historial</h2>
@@ -1313,18 +1327,18 @@ function fichaGuardados(p, ficha, guardados, cabeza, quien) {
   const base = `#/setup/${p.id}`;
   pintar(`${cabeza}
     <p class="mute">Fotos del setup completo con un nombre: la base de la temporada, el de un trazado, una prueba. “Usar este setup” lo carga en la ficha y queda en el historial.</p>
-    <div id="g-form"><button class="sec" type="button" id="g-abrir">+ Guardar el setup actual con un nombre</button></div>
+    ${puedeEditar() ? '<div id="g-form"><button class="sec" type="button" id="g-abrir">+ Guardar el setup actual con un nombre</button></div>' : avisoSoloVer("los setups guardados")}
     <div id="g-lista">${guardados.map((g) => {
       const ks = diferencias(ficha, g.valores);
       const dif = ks.map((k) => `${ETIQ_FICHA[k]} ${mostrarCampo(k, g.valores[k])} (ahora ${mostrarCampo(k, ficha[k])})`).join(" · ");
-      const puedeBorrar = estado.miembro.rol === "admin" || (g.por && g.por === estado.sesion?.user?.email?.toLowerCase()) || g.sinSubir;
+      const puedeBorrar = puedeEditar() && (estado.miembro.rol === "admin" || (g.por && g.por === estado.sesion?.user?.email?.toLowerCase()) || g.sinSubir);
       return `<div class="tarjeta guar"><div class="entre"><h3>${esc(g.nombre)}</h3><small class="mute">${esc(cuandoCorto(g.creado_en))} · ${quien(g)}${g.sinSubir ? ' <span class="chip mal">sin subir</span>' : ""}</small></div>
         ${g.nota ? `<p>${esc(g.nota)}</p>` : ""}
         <p class="dif">${ks.length ? `<strong>Respecto del actual:</strong> ${esc(dif)}` : "Igual al setup actual."}</p>
-        <p class="fila">${ks.length ? `<button type="button" data-usar="${esc(g.id)}">Usar este setup</button>` : ""}
+        <p class="fila">${ks.length && puedeEditar() ? `<button type="button" data-usar="${esc(g.id)}">Usar este setup</button>` : ""}
           ${puedeBorrar && !g.sinSubir ? `<button class="link" type="button" data-borrar="${esc(g.id)}">Borrar</button>` : ""}</p></div>`;
     }).join("") || '<p class="mute">Todavía no hay setups guardados.</p>'}</div>`);
-  document.getElementById("g-abrir").onclick = () => {
+  if (document.getElementById("g-abrir")) document.getElementById("g-abrir").onclick = () => {
     document.getElementById("g-form").innerHTML = `<form id="f-guardar" class="tarjeta suave"><h3>Guardar el setup actual</h3>
       <label for="g-nombre">Nombre</label><input id="g-nombre" required maxlength="80" placeholder="ej. KLP T-4">
       <label for="g-nota" style="margin-top:10px">Nota <span class="mute">(opcional)</span></label><textarea id="g-nota" rows="2" placeholder="Qué se probó y cómo resultó"></textarea>
@@ -1399,10 +1413,57 @@ const imgFoto = (k, chica) => `img/galeria/${k}${chica ? "-m" : ""}.jpg`;
 // Foto que se adapta: la chica en el teléfono y la grande en el computador.
 const fotoResp = (k, lazy) => `<picture><source media="(max-width:700px)" srcset="${imgFoto(k, true)}"><img src="${imgFoto(k)}" alt="${esc(FOTO[k].t)}" width="${FOTO[k].w}" height="${FOTO[k].h}"${lazy ? ' loading="lazy"' : ""}></picture>`;
 const HITOS = [
-  ["1975", "Héctor, subcampeón sudamericano Junior"], ["1994", "Héctor funda HESS como preparador"],
-  ["2024", "Sudamericano Rotax en Las Perdices: tres categorías ganadas y dos pasajes a la Grand Final"],
-  ["2025", "Victoria en el Rotax Max Challenge Chile"], ["2027", "Grand Final en casa, en Las Perdices"],
+  ["1975", "Subcampeón sudamericano Junior, en Las Vizcachas"],
+  ["1983", "Podio sudamericano en Internacional 100 cc, en Neuquén, Argentina"],
+  ["1989–91", "Corre en la Fórmula Tres chilena"],
+  ["1994", "Vuelve al karting y funda HESS como preparador"],
+  ["2027", "Grand Final en casa, en Las Perdices"],
 ];
+// Campeonatos de pilotos HESS, según Enzo Sotomayor y Francisco (14 Dic 2026). Del más nuevo al más antiguo.
+// [año, [[piloto, categoría, distinción (opcional)], ...]]. Sin distinción = campeonato nacional de Chile (Rotax o IAME).
+// Hay más títulos anteriores a 2012 que el equipo todavía está confirmando.
+const PALMARES = [
+  ["2024", [["Eduardo Ávila", "DD2 Master", "Sudamericano"], ["Fernando Guzzi", "DD2 Super Master", "Sudamericano"], ["Rafael Ovando", "Master Max", "Sudamericano"]]],
+  ["2021", [["Rodrigo Eckholt", "DD2 Master"]]],
+  ["2020", [["Rodrigo Eckholt", "DD2 Master"]]],
+  ["2018", [["Eduardo Ávila", "DD2 Senior"]]],
+  ["2017", [["Pablo Larroquette", "DD2 Senior"]]],
+  ["2016", [["Pablo Larroquette", "DD2 Senior"]]],
+  ["2015", [["Christian Cornejo", "ROK Master", "Mundial"], ["Lucas Bacigalupo", "DD2 Senior"]]],
+  ["2014", [["Lorenzo Mauriziano", "Junior Max"], ["Lucas Bacigalupo", "IAME Senior"], ["Christian Cornejo", "IAME Master"]]],
+  ["2013", [["Aldo Salas", "DD2 Master"], ["Lucas Bacigalupo", "Senior Max"], ["Diego Rojo", "DD2 Senior"]]],
+  ["2012", [["Lucas Bacigalupo", "Junior Max"], ["Diego Rojo", "DD2 Senior"], ["Aldo Salas", "DD2 Master"]]],
+  ["2006", [["Diego Rojo", "Senior Max"]]],
+];
+// Cada título Rotax (nacional o sudamericano) da un pasaje a la Grand Final (Francisco, 14 Dic 2026).
+// La Grand Final de 2020 se canceló por la pandemia (Rotax, 13 ene 2021).
+const ROTAX = new Set(["Junior Max", "Senior Max", "DD2 Senior", "DD2 Master", "DD2 Super Master", "Master Max"]);
+const GF_CANCELADA = new Set(["2020"]);
+// Grand Finals de HESS sin título (cupo de subcampeón o acompañando al piloto), según Francisco y Enzo (14 Dic 2026).
+const GF_EXTRA = [["2019", "Rodrigo Eckholt", "DD2 Master"], ["2022", "Max Jaeger", "DD2 Senior"], ["2026", "Rodrigo Eckholt", "DD2 Master"]];
+function htmlPalmares() {
+  const todos = PALMARES.flatMap(([a, ts]) => ts.map(([pi, cat, d]) => [pi, cat, d || null, a]));   // [piloto, categoría, distinción, año]
+  const cuenta = (d) => todos.filter((t) => t[2] === d).length;
+  const nacionales = todos.filter((t) => !t[2]).length;
+  const grandFinal = todos.filter((t) => ROTAX.has(t[1]) && !GF_CANCELADA.has(t[3])).length + GF_EXTRA.length;
+  const partes = GF_EXTRA.map(([a, pi, cat]) => `en ${a} con ${esc(pi)} (${esc(cat)})`);
+  const extra = partes.length > 1 ? partes.slice(0, -1).join(", ") + " y " + partes[partes.length - 1] : partes.join("");
+  const primero = PALMARES[PALMARES.length - 1][0];
+  const dato = (n, t, c = "") => `<div${c ? ` class="${c}"` : ""}><b>${n}</b><span>${t}</span></div>`;
+  const etiquetas = (d) => {
+    const ts = [];
+    if (d) ts.push(`<span class="pal-tag">${d === "Mundial" ? "Campeón del mundo" : "Campeón sudamericano"}</span>`);
+    return ts.length ? `<span class="pal-tags">${ts.join("")}</span>` : "";
+  };
+  return `<section class="palmares" aria-labelledby="pal-t"><div class="in2">
+    <div class="pal-cab"><h2 id="pal-t">Campeones con HESS</h2>
+      <p>Los títulos de los pilotos del equipo desde ${primero}: campeonatos nacionales de Chile en Rotax e IAME, sudamericanos y un mundial. Cada título Rotax le dio a su campeón un pasaje a la Grand Final.</p></div>
+    <div class="pal-datos">${dato(nacionales, "campeonatos nacionales")}${dato(cuenta("Sudamericano"), "títulos sudamericanos")}${dato(cuenta("Mundial"), "título mundial")}${dato(new Set(todos.map((t) => t[0])).size, "pilotos campeones")}${dato(grandFinal, "participaciones en la Grand Final", "gf")}</div>
+    ${GF_EXTRA.length ? `<p class="pal-nota">Además de los campeones, HESS fue a la Grand Final ${extra}.</p>` : ""}
+    <ol class="pal-lista">${PALMARES.map(([a, ts]) => `<li><b class="pal-ano">${a}</b><ul>${ts.map(([pi, cat, d]) =>
+      `<li><span class="pal-pil">${esc(pi)}</span><span class="pal-cat">${esc(cat)}</span>${etiquetas(d)}</li>`).join("")}</ul></li>`).join("")}</ol>
+  </div></section>`;
+}
 const ICONOS = {
   checklist: '<rect x="7" y="5" width="18" height="23" rx="2"/><path d="M12 5v3h8V5M11 15l3 3 6-6M11 23h10"/>',
   setup: '<path d="M20 6a6 6 0 0 0-5.6 8.1L6 22.5 9.5 26l8.4-8.4A6 6 0 0 0 26 12l-3.5 3.5-3.6-.9-.9-3.6L21.5 7.5A6 6 0 0 0 20 6z"/>',
@@ -1417,7 +1478,8 @@ function cuentaGrandFinal() {
   if (dias > -8) return "<b>Semana de la Grand Final</b> en Las Perdices";
   return "";
 }
-function vistaInicio() {
+// equipo = true con sesión de un miembro; si no, el Inicio abierto para cualquiera (sin saludo ni herramientas).
+function vistaInicio(equipo = true) {
   const cuenta = cuentaGrandFinal();
   const acceso = (href, ico, t, sub, prin) => `<a class="acc${prin ? " prin" : ""}" href="${href}"><svg viewBox="0 0 32 32" aria-hidden="true">${ICONOS[ico]}</svg><div><b>${t}</b><span>${sub}</span></div></a>`;
   pintar(`<div class="inicio">
@@ -1425,23 +1487,25 @@ function vistaInicio() {
       <div class="txt"><img class="placa" src="img/logo-placa.png" alt="Logo HESS Racing">
         <h1>HESS Racing</h1>
         ${cuenta ? `<p class="cuenta">${cuenta}</p>` : ""}</div></section>
-    <div class="hola"><h2>Hola, ${esc(primerNombre())}</h2><p><span data-subida>${textoSubida()}</span> <span id="hoy-check" class="mute"></span></p></div>
+    ${equipo ? `<div class="hola"><h2>Hola, ${esc(primerNombre())}</h2><p><span data-subida>${textoSubida()}</span> <span id="hoy-check" class="mute"></span></p></div>
     <div class="accesos" role="navigation" aria-label="Accesos">
       ${acceso("#/checklist", "checklist", "Checklist", "Antes de salir a pista", true)}
       ${acceso("#/setup", "setup", "Setup", "La ficha de cada piloto")}
       ${acceso("#/subir", "subir", "Subir telemetría", "Desde el computador")}
       ${acceso("#/tandas", "tandas", "Tandas", "Tiempos y análisis")}
-    </div>
+    </div>` : ""}
     <section class="legado"><div class="in2">
       <div class="collage">${GALERIA.historia.slice(0, 2).map((k, i) => `<button type="button" class="${"ab"[i]}" data-h="${i}"><img src="${imgFoto(k, true)}" alt="${esc(FOTO[k].t)}" loading="lazy"></button>`).join("")}</div>
       <div><h2>Desde 1994</h2>
-        <p>Héctor Sotomayor (1961–2016) fue piloto antes que preparador: subcampeón sudamericano Junior en 1975, siete veces campeón nacional de karting y corrió dos sudamericanos con Ayrton Senna. Después de correr en la Fórmula Tres chilena volvió al karting en 1994 con su propio equipo: HESS. Hoy lo dirige Enzo, con Diego.</p>
+        <p>Héctor Sotomayor (1961–2016) fue piloto antes que preparador: siete veces campeón nacional de karting y dos veces en el podio de un sudamericano, en Las Vizcachas en 1975 y en Neuquén en 1983. También corrió dos sudamericanos con Ayrton Senna y, entre 1989 y 1991, la Fórmula Tres chilena. En 1994 volvió al karting con su propio equipo: HESS. Hoy lo dirige Enzo, con Diego.</p>
         <ol class="hitos">${HITOS.map(([a, t]) => `<li><b>${a}</b><span>${t}</span></li>`).join("")}</ol></div>
     </div></section>
+    ${htmlPalmares()}
     <section class="galeria" aria-labelledby="gal-t">
       <div class="cab"><h2 id="gal-t">Galería</h2><a class="mas" href="#/galeria">Ver las ${FOTOS.length} fotos ›</a></div>
       <div class="tira" tabindex="0" aria-label="Fotos destacadas del equipo">${GALERIA.tira.map((k, i) => `<figure><button type="button" data-i="${i}"><img src="${imgFoto(k, true)}" alt="${esc(FOTO[k].t)}" width="${FOTO[k].w}" height="${FOTO[k].h}" loading="lazy"></button><figcaption>${esc(FOTO[k].t)}</figcaption></figure>`).join("")}</div>
     </section>
+    ${equipo ? "" : `<section class="del-equipo"><div><b>¿Eres del equipo HESS?</b><span>Entra para usar el checklist, el setup y la telemetría.</span></div><a class="boton" href="#/entrar">Entrar</a></section>`}
     <p class="creditos">${esc(GALERIA.creditos)} Los derechos son de sus autores.</p>
   </div>`, true);
   const tira = document.querySelector(".tira");
@@ -1451,7 +1515,7 @@ function vistaInicio() {
   tira.onclick = (e) => { const b = e.target.closest("button[data-i]"); if (b) abrirVisor(destacadas, +b.dataset.i, b); };
   const historia = GALERIA.historia.map((k) => FOTO[k]);
   document.querySelector(".collage").onclick = (e) => { const b = e.target.closest("button[data-h]"); if (b) abrirVisor(historia, +b.dataset.h, b); };
-  checklistsDeHoy();
+  if (equipo) checklistsDeHoy();
 }
 // ── Pantalla: Galería ────────────────────────────────────────────────
 function vistaGaleria() {
@@ -1542,8 +1606,19 @@ async function checklistsDeHoy() {
 }
 
 // ── Arranque y navegación ────────────────────────────────────────────
+// Inicio y Galería los ve cualquiera; las herramientas piden entrar. Quien entra sigue a la pantalla que pidió.
+const PUBLICAS = ["inicio", "galeria"];
+function vistaPublica(r) {
+  document.querySelector(".barra").hidden = false;
+  document.getElementById("nav").hidden = true;
+  document.getElementById("nav-visita").hidden = false;
+  document.querySelectorAll("#nav-visita a").forEach((a) => (a.getAttribute("href") === "#/" + r.nombre ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  if (r.nombre === "galeria") vistaGaleria(); else vistaInicio(false);
+}
 async function render() {
-  if (!estado.sesion) return vistaEntrar();
+  const r0 = ruta();
+  if (!estado.sesion) return PUBLICAS.includes(r0.nombre) ? vistaPublica(r0) : vistaEntrar();
+  if (r0.nombre === "entrar") { history.replaceState(null, "", location.pathname + "#/inicio"); }
   if (estado.miembro === undefined) {
     const correo = (estado.sesion.user.email || "").toLowerCase();
     const { data, error: e } = await sb.from("miembros").select("*").eq("email", correo).maybeSingle();
@@ -1551,8 +1626,9 @@ async function render() {
     if (e && esRed(e) && guardado?.email === correo) estado.miembro = guardado;   // sin señal: el último conocido
     else { estado.miembro = data || null; LS.set("miembro", data || null); }
   }
-  if (!estado.miembro) return vistaNoAutorizado();
   const r = ruta();
+  if (!estado.miembro) return PUBLICAS.includes(r.nombre) ? vistaPublica(r) : vistaNoAutorizado();
+  document.getElementById("nav-visita").hidden = true;
   document.getElementById("nav").hidden = false;
   document.querySelector(".barra").hidden = false;
   document.getElementById("nav-equipo").hidden = estado.miembro.rol !== "admin";
