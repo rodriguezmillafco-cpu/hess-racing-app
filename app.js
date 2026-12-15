@@ -66,6 +66,10 @@ function fechaLarga(iso) {
   if (!y) return esc(iso);
   return new Date(y, m - 1, d).toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "short", year: "numeric" });
 }
+function fechaCorta(iso) {
+  const [y, m, d] = String(iso).split("-").map(Number);
+  return y ? new Date(y, m - 1, d).toLocaleDateString("es-CL", { day: "numeric", month: "short", year: "numeric" }) : String(iso);
+}
 function hoyIso() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -369,7 +373,12 @@ async function vistaSubir() {
     const n = fichaDesdeTanda(filaSetup(it.setup, it.nr));
     return Object.keys(n).filter((k) => !igual(f[k], n[k]) && !(typeof n[k] === "number" && +f[k] === n[k])).map((k) => `${ETIQ_FICHA[k]} ${mostrarCampo(k, f[k])} → ${mostrarCampo(k, n[k])}`);
   };
-  const textoDif = (it) => { const d = difFicha(it); return d.length ? "Se guarda en la ficha: " + d.join(" · ") : "Sin cambios: la ficha queda igual."; };
+  const textoDif = (it) => {
+    const d = difFicha(it);
+    if (!d.length) return "Sin cambios: la ficha queda igual.";
+    const vieja = it.res?.meta?.fecha_iso && it.res.meta.fecha_iso < hoyIso();   // queda a la hora de la tanda: no pisa lo anotado después
+    return (vieja ? "Se anota en la ficha con la fecha de la tanda (no cambia lo anotado después): " : "Se guarda en la ficha: ") + d.join(" · ");
+  };
   pintar(`<h1>Subir telemetría</h1>
     <p class="mute">Exporta cada tanda desde Race Studio como CSV y súbelas aquí. El análisis corre en este computador; después queda guardado para todo el equipo.</p>
     <label class="drop" id="drop" for="archivos"><strong>Arrastra los CSV aquí o toca para elegirlos</strong><br><span class="mute">Puedes subir varias tandas a la vez</span>
@@ -500,7 +509,8 @@ async function vistaSubir() {
           const ks = Object.keys(n).filter((k) => !igual(f[k], n[k]) && !(typeof n[k] === "number" && +f[k] === n[k]));
           if (ks.length) {
             const cambio = { id: crypto.randomUUID(), piloto_id: fila.piloto_id, origen: "tanda", detalle: it.nombre,
-              valores: Object.fromEntries(ks.map((k) => [k, n[k]])), antes: Object.fromEntries(ks.map((k) => [k, f[k] ?? null])), por_nombre: primerNombre(), en: ahora() };
+              valores: Object.fromEntries(ks.map((k) => [k, n[k]])), antes: Object.fromEntries(ks.map((k) => [k, f[k] ?? null])), por_nombre: primerNombre(),
+              en: instanteTanda(fila.fecha, fila.hora_inicio)?.toISOString() || ahora() };   // así una tanda vieja no pisa la ficha de hoy
             encolarSetup("setup_cambios", cambio);
             Object.assign(f, cambio.valores);
           }
@@ -1055,7 +1065,11 @@ async function subirPendientes() {
     let subioSetup = false;
     while (colaSetup().length) {
       const { tabla, fila } = colaSetup()[0];
-      const { error: e3 } = await sb.from(tabla).upsert(fila, { onConflict: "id", ignoreDuplicates: true });
+      let { error: e3 } = await sb.from(tabla).upsert(fila, { onConflict: "id", ignoreDuplicates: true });
+      if (e3 && tabla === "setups_guardados" && /'(fecha|trazado)' column|PGRST204/i.test(String(e3.message || e3.code))) {
+        const { fecha, trazado, ...sinFecha } = fila;   // la base todavía no tiene la migración 0007
+        ({ error: e3 } = await sb.from(tabla).upsert(sinFecha, { onConflict: "id", ignoreDuplicates: true }));
+      }
       if (e3) throw e3;
       const clave = tabla === "setup_cambios" ? "setupCambios" : "setupGuardados";
       const copia = LS.get(clave, null);
@@ -1297,23 +1311,37 @@ async function vistaListas() {
 // La ficha de cada piloto es la suma de sus cambios (tabla setup_cambios), en orden: cada cambio se
 // agrega y nunca se edita, así que dos mecánicos sin señal no se pisan y el historial sale solo.
 // Los setups guardados (setups_guardados) son fotos de la ficha con el nombre que le pongan ellos.
-// Tipos de campo: texto, mm, cm, num, pos5 (trocha delantera, 1 la más angosta), lista, ruedas, nota.
+// Tipos de campo: texto, mm, cm, num, pos5 (trocha delantera, 1 la más angosta), lista, ruedas, nota,
+// barras (barras de butaca: una lista con cada barra apretada o suelta; [] = sin barras, como en Kart Republic).
+// Lista: botones con posiciones; opciones puede depender de la ficha (la altura delantera, del chasis).
+const CASTER = ["Full", "Neutro", "Avance negativo"];   // posiciones de la excéntrica (Enzo, 15 Dic)
+const ALTURA3 = ["Bajo", "Medio", "Alto"];
+const ALTURA5 = ["Bajo", "Medio bajo", "Medio", "Medio alto", "Alto"];
+const EJE = ["Soft", "Medium", "Hard"];   // S / M / H
+const MASAS = ["Corta", "Media", "Larga"];
+const APRIETE = ["Apretado", "Suelto"];
+const BARRA = ["Apretada", "Suelta"];
+// Kart Republic y Mach1 tienen 5 posiciones de altura delantera; el resto de las marcas, 3.
+const alturaCinco = (chasis) => /kart\s*republic|\bkr\s*\d|\bkr\b|ma(?:t)?ch\s*-?\s*1/i.test(chasis || "");
 const SECCIONES_FICHA = [
   ["Chasis", [["chasis", "Marca y modelo", "texto", { ph: "ej. Kart Republic KR2" }], ["kart_numero", "Kart N°", "texto"], ["chasis_anio", "Año", "texto"]]],
-  ["Tren delantero", [["trocha_del", "Trocha delantera", "pos5"], ["caster", "Cáster", "mm"], ["camber_izq", "Cámber izquierdo", "mm", { paso: 1 }],
+  ["Tren delantero", [["trocha_del", "Trocha delantera", "pos5"], ["caster", "Cáster (excéntrica)", "lista", { opciones: CASTER }], ["camber_izq", "Cámber izquierdo", "mm", { paso: 1 }],
     ["camber_der", "Cámber derecho", "mm", { paso: 1 }], ["excentrica", "Excéntrica (posición)", "texto"], ["convergencia", "Convergencia", "mm"],
-    ["altura_del", "Altura delantera", "texto"], ["barra_del", "Barra delantera", "texto"]]],
-  ["Tren trasero", [["trocha_tras", "Trocha trasera", "cm", { paso: 0.5, ph: "ej. 139,0" }], ["eje", "Eje", "texto"], ["largo_masas", "Largo de masas", "mm"], ["altura_tras", "Altura trasera", "texto"]]],
-  ["Butaca", [["butaca", "Modelo y talla", "texto"], ["butaca_pos", "Posición", "texto"]]],
+    ["altura_del", "Altura delantera", "lista", { opciones: (f) => (alturaCinco(f.chasis) ? ALTURA5 : ALTURA3), nota5: true }], ["barra_del", "Barra delantera", "texto"],
+    ["masas_del", "Masas delanteras", "lista", { opciones: MASAS }]]],
+  ["Tren trasero", [["trocha_tras", "Trocha trasera", "cm", { paso: 0.5, ph: "ej. 139,0" }], ["eje", "Eje", "lista", { opciones: EJE }], ["largo_masas", "Masas traseras", "lista", { opciones: MASAS }], ["altura_tras", "Altura trasera", "lista", { opciones: ALTURA3 }]]],
+  ["Parachoques", [["parachoque_del", "Parachoque delantero", "lista", { opciones: APRIETE }], ["parachoque_tras", "Parachoque trasero", "lista", { opciones: APRIETE }]]],
+  ["Butaca", [["butaca", "Modelo y talla", "texto"], ["butaca_pos", "Posición", "texto"], ["barras_butaca", "Barras de butaca", "barras"]]],
   ["Motor y carburación", [["relacion", "Relación", "texto"], ["chicler", "Chicler", "texto"], ["pin_aguja", "Pin de la aguja", "texto"], ["vueltas_aire", "Vueltas de aire", "num", { paso: 0.25 }],
-    ["gap_bujia", "Gap bujía", "mm"], ["nivel_carb", "Nivel carburador", "mm"], ["brida", "Brida escape", "mm"]]],
-  ["Gomas", [["goma_tipo", "Tipo de goma", "lista", { opciones: GOMAS }], ["goma_juego", "Juego", "texto", { ph: "ej. Juego 3" }], ["goma_vueltas", "Vueltas", "num"],
+    ["bujia", "Bujía", "lista", { opciones: ["Caliente", "Fría"] }], ["gap_bujia", "Gap bujía", "mm"], ["nivel_carb", "Nivel carburador", "mm"], ["brida", "Brida escape", "mm"]]],
+  ["Gomas", [["goma_tipo", "Tipo de goma", "lista", { opciones: GOMAS, fija: true }], ["goma_juego", "Juego", "texto", { ph: "ej. Juego 3" }], ["goma_vueltas", "Vueltas", "num"],
     ["presion", "Presión en frío", "ruedas"], ["llantas", "Llantas", "texto"]]],
   ["Notas", [["notas", "Notas", "nota"]]],
 ];
 const CAMPOS_FICHA = SECCIONES_FICHA.flatMap(([, cs]) => cs);
 const CLAVES_FICHA = CAMPOS_FICHA.flatMap(([k, , t]) => (t === "ruedas" ? RUEDAS.map((r) => r[0]) : [k]));
 const ETIQ_FICHA = Object.fromEntries([...CAMPOS_FICHA.map(([k, l]) => [k, l]), ...RUEDAS.map(([c, ab]) => [c, "Presión " + ab])]);
+const OPC_FICHA = Object.fromEntries(CAMPOS_FICHA.map(([k, , , o]) => [k, o || {}]));
 const TIPO_FICHA = Object.fromEntries([...CAMPOS_FICHA.map(([k, , t]) => [k, t]), ...RUEDAS.map(([c]) => [c, "num"])]);
 const coma = (v) => String(v).replace("-", "−").replace(".", ",");
 function mostrarCampo(k, v) {
@@ -1323,6 +1351,9 @@ function mostrarCampo(k, v) {
   if (t === "cm") return coma((+v).toFixed(1)) + " cm";
   if (t === "pos5") return "Posición " + v + " de 5";
   if (t === "num") return coma(v);
+  if (t === "lista" && typeof v === "number") return coma(v) + " mm";   // cáster o masas anotados antes en mm
+  if (t === "barras") return !Array.isArray(v) ? String(v) : !v.length ? "Sin barras"
+    : `${v.length} ${v.length === 1 ? "barra" : "barras"}: ${v.map((x) => (x || "sin anotar").toLowerCase()).join(", ")}`;
   return String(v);
 }
 // Ficha de entrada: MG Blanca y el chasis y número que tiene el piloto en Equipo.
@@ -1333,7 +1364,22 @@ function fichaDe(p, cambios) {
   for (const c of cambios.filter((x) => x.piloto_id === p.id).sort(ordenCambio)) Object.assign(f, c.valores);
   return f;
 }
-const igual = (a, b) => (a ?? null) === (b ?? null);
+// Hora de inicio de una tanda ("2:30 PM" o "14:30" del MyChron) como fecha local; sin hora, el mediodía.
+function instanteTanda(fecha, hora) {
+  const [y, m, d] = String(fecha || "").split("-").map(Number);
+  if (!y) return null;
+  const x = String(hora || "").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]\.?\s*M\.?)?$/i);
+  let h = x ? +x[1] : 12;
+  if (x && x[3]) h = (h % 12) + (/^p/i.test(x[3]) ? 12 : 0);
+  return new Date(y, m - 1, d, h, x ? +x[2] : 0);
+}
+// La ficha como estaba en un momento: solo los cambios anotados hasta esa hora.
+function fichaEn(p, cambios, instante) {
+  const f = fichaBase(p);
+  for (const c of cambios.filter((x) => x.piloto_id === p.id && new Date(x.en) <= instante).sort(ordenCambio)) Object.assign(f, c.valores);
+  return f;
+}
+const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const diferencias = (de, a) => CLAVES_FICHA.filter((k) => !igual(de[k], a[k]));
 const textoCambios = (antes, valores) => Object.keys(valores).filter((k) => k in ETIQ_FICHA)
   .map((k) => `${ETIQ_FICHA[k]} ${mostrarCampo(k, antes?.[k])} → ${mostrarCampo(k, valores[k])}`).join(" · ");
@@ -1397,7 +1443,7 @@ async function vistaSetup() {
 }
 
 // ── Pantalla: ficha de un piloto (pestañas: ficha, cambiar, guardados) ────
-async function vistaFicha(pilotoId, pestana) {
+async function vistaFicha(pilotoId, pestana, abrir) {
   let d;
   try { d = await cargarDatosSetup(); }
   catch (e) { if (esFaltaTabla(e)) { pintar('<p><a href="#/setup">← Setup</a></p>' + avisoFaltaTabla()); return; } throw e; }
@@ -1409,16 +1455,29 @@ async function vistaFicha(pilotoId, pestana) {
   const ult = cambios[cambios.length - 1];
   const base = `#/setup/${esc(p.id)}`;
   const tabs = `<div class="tabs" role="navigation" aria-label="Setup de ${esc(p.nombre_corto)}">
-    <a href="${base}" ${pestana !== "guardados" ? 'aria-current="page"' : ""}>Ficha</a>
-    <a href="${base}/guardados" ${pestana === "guardados" ? 'aria-current="page"' : ""}>Setups guardados (${guardados.length})</a></div>`;
+    <a href="${base}" ${pestana !== "guardados" && pestana !== "fechas" ? 'aria-current="page"' : ""}>Ficha</a>
+    <a href="${base}/fechas" ${pestana === "fechas" ? 'aria-current="page"' : ""}>Por fecha</a>
+    <a href="${base}/guardados" ${pestana === "guardados" ? 'aria-current="page"' : ""}>Guardados (${guardados.length})</a></div>`;
   const cabeza = `<p><a href="#/setup">← Setup</a></p><h1>${esc(p.nombre_corto)}</h1>${tabs}<p data-subida>${textoSubida()}</p>`;
   const quien = (x) => esc(x.por_nombre || String(x.por || "").split("@")[0]);
 
-  if (pestana === "cambiar") { if (puedeEditar()) return fichaCambiar(p, ficha, base); history.replaceState(null, "", base); pestana = undefined; }
+  if (pestana === "cambiar") {
+    if (puedeEditar()) {
+      const otros = d.ps.filter((x) => x.id !== p.id && x.activo !== false).map((x) => ({ nombre: x.nombre_corto, ficha: fichaDe(x, d.cambios) }));
+      return fichaCambiar(p, ficha, base, { guardados, otros, abrir });
+    }
+    history.replaceState(null, "", base); pestana = undefined;
+  }
   // Cuando termina de subirse lo anotado, se vuelve a pintar (sin interrumpir un formulario a medio llenar).
   const ruta = location.hash;
   window.addEventListener("hess:setup-subido", () => { if (location.hash === ruta && !document.getElementById("f-guardar")) vistaFicha(pilotoId, pestana); }, { once: true });
-  if (pestana === "guardados") return fichaGuardados(p, ficha, guardados, cabeza, quien);
+  if (pestana === "guardados" || pestana === "fechas") {
+    // Tandas del piloto (fecha y trazado), para "Por fecha" y para sugerir el trazado al guardar.
+    const tandas = await conCopia("tandasPiloto-" + p.id, () => sb.from("tandas")
+      .select("id,fecha,hora_inicio,archivo,trazado,circuito,mejor_vuelta_s,mejor_vuelta_n").eq("piloto_id", p.id).order("fecha", { ascending: false })).catch(() => null);
+    if (pestana === "fechas") return fichaFechas(p, ficha, cambios, tandas, cabeza, quien);
+    return fichaGuardados(p, ficha, guardados, cabeza, quien, tandas || []);
+  }
 
   const valorHtml = (k, t) => {
     if (t === "ruedas") return `<div class="ruedas-ver">${RUEDAS.map(([c, ab]) => `<span><small>${ab}</small> ${esc(mostrarCampo(c, ficha[c]))}</span>`).join("")}</div>`;
@@ -1427,9 +1486,9 @@ async function vistaFicha(pilotoId, pestana) {
   const totalCamber = ficha.camber_izq != null && ficha.camber_der != null ? `<div class="campo-ver"><span>Cámber total</span><b>${esc(mostrarCampo("camber_izq", +ficha.camber_izq + +ficha.camber_der))}</b></div>` : "";
   pintar(`${cabeza}
     <p class="mute">${ult ? `Setup actual · cambiado ${esc(cuandoCorto(ult.en))} por ${quien(ult)}` : "Todavía no se ha anotado nada. Lo que se anote queda guardado hasta que alguien lo cambie."}</p>
-    ${puedeEditar() ? `<p class="fila"><a class="boton" href="${base}/cambiar">Cambiar setup</a></p>` : avisoSoloVer("el setup")}
+    ${puedeEditar() ? `<p class="fila"><a class="boton" href="${base}/cambiar">Cambiar setup</a></p><p class="mute" style="margin-top:-4px">O toca un dato para cambiar solo ese.</p>` : avisoSoloVer("el setup")}
     ${SECCIONES_FICHA.map(([s, cs]) => `<h2>${esc(s)}</h2><div class="campos-ver">${cs.map(([k, l, t]) =>
-      `<div class="campo-ver${t === "nota" || t === "ruedas" ? " ancho" : ""}"><span>${esc(l)}</span>${t === "nota" ? `<p>${esc(ficha.notas || "—")}</p>` : valorHtml(k, t)}</div>${k === "camber_der" ? totalCamber : ""}`).join("")}</div>`).join("")}
+      `<${puedeEditar() ? `a href="${base}/cambiar/${k}"` : "div"} class="campo-ver${t === "nota" || t === "ruedas" ? " ancho" : ""}${puedeEditar() ? " editable" : ""}"><span>${esc(l)}</span>${t === "nota" ? `<p>${esc(ficha.notas || "—")}</p>` : valorHtml(k, t)}</${puedeEditar() ? "a" : "div"}>${k === "camber_der" ? totalCamber : ""}`).join("")}</div>`).join("")}
     <h2>Historial</h2>
     ${cambios.length ? `<ul class="hist">${[...cambios].reverse().map((c) => `<li><b>${esc(cuandoCorto(c.en))} · ${quien(c)}</b>
       ${c.origen === "tanda" ? `<span class="chip">Desde la tanda ${esc(c.detalle || "")}</span>` : c.origen === "guardado" ? `<span class="chip">Cargó “${esc(c.detalle || "")}”</span>` : ""}
@@ -1437,19 +1496,57 @@ async function vistaFicha(pilotoId, pestana) {
       : '<p class="mute">Sin cambios todavía.</p>'}`);
 }
 
-// Formulario para cambiar el setup: muestra la ficha completa; se guarda solo lo que cambió.
-function fichaCambiar(p, ficha, base) {
-  const campoHtml = (k, l, t, o = {}) => {
-    const v = ficha[k];
+// Campos con botones (listas y barras de butaca) del formulario de setup.
+const opcionesDe = (o, f) => (typeof o.opciones === "function" ? o.opciones(f) : o.opciones);
+// Botones de un campo lista. Un valor anotado antes que no está entre las opciones (ej. cáster en mm) se muestra debajo.
+function botonesLista(k, v, ops, o) {
+  const viejo = v !== null && v !== undefined && v !== "" && !ops.includes(v);
+  return `<div class="seg seg-txt" role="group" aria-labelledby="f-${k}" data-seg="${k}">
+    ${ops.map((x) => `<button type="button" data-v="${esc(x)}" aria-pressed="${igual(v, x)}">${esc(x.replace(/^MG /, ""))}</button>`).join("")}</div>
+    ${viejo ? `<div class="seg-viejo" data-viejo>Anotado: ${esc(mostrarCampo(k, v))}, que no es una de estas posiciones. Toca una para reemplazarlo.</div>` : ""}
+    ${o.nota5 ? `<div class="seg-viejo">${ops.length === 5 ? "Kart Republic y Mach1: 5 posiciones." : "3 posiciones. Con chasis Kart Republic o Mach1 son 5."}</div>` : ""}`;
+}
+function barrasHtml(v) {
+  const bs = Array.isArray(v) ? v : null;
+  return `${bs === null ? '<p class="mute" style="margin:0 0 4px">Sin anotar.</p>' : !bs.length ? '<p class="mute" style="margin:0 0 4px">Sin barras (como en Kart Republic).</p>' : ""}
+    ${(bs || []).map((b, i) => `<div class="barra-b"><span>Barra ${i + 1}</span><div class="seg seg-txt" role="group" aria-label="Barra ${i + 1}">
+      ${BARRA.map((x) => `<button type="button" data-barra="${i}" data-bv="${x}" aria-pressed="${b === x}">${x}</button>`).join("")}</div>
+      <button type="button" class="link" data-quitar-barra="${i}" aria-label="Quitar la barra ${i + 1}">Quitar</button></div>`).join("")}
+    <p class="fila" style="margin:8px 0 0"><button type="button" class="sec" data-agregar-barra>+ Agregar barra</button>
+      ${bs === null || bs.length ? '<button type="button" class="sec" data-sin-barras>No lleva barras</button>' : ""}</p>`;
+}
+// Formulario para cambiar el setup: parte con el setup puesto (o uno guardado, o la ficha de otro piloto).
+// Cada dato es una fila que se abre al tocarla; se guarda solo lo que cambió.
+const NO_COPIAR = new Set(["chasis", "kart_numero", "chasis_anio", "notas"]);   // al partir de la ficha de otro piloto
+function fichaCambiar(p, ficha, base, ctx = {}) {
+  const guardados = ctx.guardados || [], otros = ctx.otros || [];
+  const origenes = [
+    ...guardados.map((g, i) => ({ id: "g" + i, txt: g.nombre + (g.fecha ? " · " + fechaCorta(g.fecha) : ""), grupo: "Setups guardados de " + p.nombre_corto,
+      valores: Object.fromEntries(CLAVES_FICHA.filter((k) => k !== "notas" && g.valores[k] != null && g.valores[k] !== "").map((k) => [k, g.valores[k]])) })),
+    ...otros.map((o, i) => ({ id: "o" + i, txt: "Ficha de " + o.nombre, grupo: "Setup actual de otro piloto",
+      valores: Object.fromEntries(CLAVES_FICHA.filter((k) => !NO_COPIAR.has(k) && o.ficha[k] != null && o.ficha[k] !== "").map((k) => [k, o.ficha[k]])) })),
+  ];
+  const grupos = [...new Set(origenes.map((o) => o.grupo))];
+  pintar(`<p class="entre"><a href="${base}">← ${esc(p.nombre_corto)}</a><a href="${base}">Cancelar</a></p><h1>Cambiar setup</h1>
+    <p class="mute">Parte con el setup que tiene puesto ${esc(p.nombre_corto)}. Toca solo lo que cambió: se guarda eso y queda en el historial.</p>
+    ${origenes.length ? `<div class="partir"><label for="f-partir">Partir de</label><select id="f-partir"><option value="">El setup que tiene puesto</option>
+      ${grupos.map((gr) => `<optgroup label="${esc(gr)}">${origenes.filter((o) => o.grupo === gr).map((o) => `<option value="${o.id}">${esc(o.txt)}</option>`).join("")}</optgroup>`).join("")}</select>
+      <p id="f-partir-txt" class="mute" style="margin:6px 0 0" aria-live="polite"></p></div>` : ""}
+    <form id="f-ficha"></form>`);
+  const f = document.getElementById("f-ficha");
+  let inicio = { ...ficha }, elegidos = {};
+  const editor = (k, l, t, o = {}) => {
+    const v = inicio[k];
     const id = "f-" + k;
-    if (t === "pos5" || t === "lista") {
-      const ops = t === "pos5" ? [1, 2, 3, 4, 5] : [...o.opciones, ...(v && !o.opciones.includes(v) ? [v] : [])];
+    if (t === "barras") return `<span class="lbl" id="${id}">${esc(l)}</span><div data-barras="${k}">${barrasHtml(v)}</div>`;
+    if (t === "lista") return `<span class="lbl" id="${id}">${esc(l)}</span><div data-lista="${k}">${botonesLista(k, v, opcionesDe(o, inicio), o)}</div>`;
+    if (t === "pos5") {
       return `<span class="lbl" id="${id}">${esc(l)}</span><div class="seg" role="group" aria-labelledby="${id}" data-seg="${k}">
-        ${ops.map((x) => `<button type="button" data-v="${esc(x)}" aria-pressed="${igual(v, x)}">${esc(t === "lista" ? String(x).replace(/^MG /, "") : x)}</button>`).join("")}</div>
-        ${t === "pos5" ? '<div class="seg-ley"><span>1 · más angosta</span><span>5 · más ancha</span></div>' : ""}`;
+        ${[1, 2, 3, 4, 5].map((x) => `<button type="button" data-v="${x}" aria-pressed="${igual(v, x)}">${x}</button>`).join("")}</div>
+        <div class="seg-ley"><span>1 · más angosta</span><span>5 · más ancha</span></div>`;
     }
     if (t === "ruedas") return `<span class="lbl" id="${id}">${esc(l)}</span><div class="ruedas" role="group" aria-labelledby="${id}">${RUEDAS.map(([c, ab]) =>
-      `<label><span>${ab}</span><input data-f="${c}" type="text" inputmode="decimal" value="${ficha[c] === null || ficha[c] === undefined ? "" : esc(coma(ficha[c]))}" placeholder="9,5" aria-label="Presión en frío ${ab}"></label>`).join("")}</div>`;
+      `<label><span>${ab}</span><input data-f="${c}" type="text" inputmode="decimal" value="${inicio[c] === null || inicio[c] === undefined ? "" : esc(coma(inicio[c]))}" placeholder="9,5" aria-label="Presión en frío ${ab}"></label>`).join("")}</div>`;
     if (t === "nota") return `<label for="${id}">${esc(l)}</label><textarea id="${id}" data-f="${k}" rows="3">${esc(v ?? "")}</textarea>`;
     const numerico = t === "mm" || t === "cm" || t === "num";
     const unidad = t === "mm" ? "mm" : t === "cm" ? "cm" : "";
@@ -1459,39 +1556,64 @@ function fichaCambiar(p, ficha, base) {
       <button type="button" class="sec" data-paso="${k}" data-d="${o.paso}" aria-label="${esc(l)}: subir ${coma(o.paso)}">+</button></div>`;
     return `<label for="${id}">${esc(l)}${unidad ? ` <span class="mute">(${unidad})</span>` : ""}</label>${input}`;
   };
-  pintar(`<p><a href="${base}">← ${esc(p.nombre_corto)}</a></p><h1>Cambiar setup</h1>
-    <p class="mute">Está la ficha completa de ${esc(p.nombre_corto)}. Cambia solo lo que cambió; se guarda eso y queda en el historial.</p>
-    <form id="f-ficha">
-      ${SECCIONES_FICHA.map(([s, cs]) => `<h2>${esc(s)}</h2><div class="campos">${cs.map(([k, l, t, o]) => `<div class="campo${t === "nota" || t === "ruedas" || t === "pos5" || t === "lista" ? " ancho2" : ""}">${campoHtml(k, l, t, o)}</div>${k === "camber_der"
-        ? '<p class="mute campo ancho2" style="margin:0">Cámber en mm por lado. En el Sniper cada línea son 2 mm y el punto del medio, 1 mm.</p>'
-        : k === "vueltas_aire" ? '<p class="mute campo" style="margin:0;align-self:end">Vueltas abiertas desde cerrado del todo, de a ¼.</p>' : ""}`).join("")}</div>`).join("")}
-      <div class="tarjeta suave" style="margin-top:20px"><label for="f-motivo">Motivo <span class="mute">(opcional)</span></label>
-        <input id="f-motivo" placeholder="ej. subvira en C12">
-        <div id="f-resumen" class="mute" style="margin-top:8px">Sin cambios todavía.</div>
-        <p class="fila" style="margin-top:12px"><button type="submit">Guardar cambios</button><a class="boton sec" href="${base}">Cancelar</a></p></div>
-    </form>`);
-  const f = document.getElementById("f-ficha");
-  const elegidos = {};
+  const NOTA_CAMPO = {
+    camber_der: "Cámber en mm por lado. En el Sniper cada línea son 2 mm y el punto del medio, 1 mm.",
+    vueltas_aire: "Vueltas abiertas desde cerrado del todo, de a ¼.",
+  };
+  const valorFila = (k, t, n) => (t === "ruedas" ? (RUEDAS.some(([c]) => n[c] != null) ? RUEDAS.map(([c, ab]) => `${ab} ${mostrarCampo(c, n[c])}`).join(" · ") : "—")
+    : t === "nota" ? (n[k] ? String(n[k]).slice(0, 40) + (String(n[k]).length > 40 ? "…" : "") : "—") : mostrarCampo(k, n[k]));
+  const cambio = (k, t, n) => (t === "ruedas" ? RUEDAS.some(([c]) => !igual(ficha[c], n[c])) : !igual(ficha[k], n[k]));
+  const armar = (abrir) => {
+    elegidos = {};
+    f.innerHTML = `${SECCIONES_FICHA.map(([sec, cs]) => `<h2>${esc(sec)}</h2><div class="fcs">${cs.map(([k, l, t, o]) =>
+      `<details class="fc" data-k="${k}" ${k === abrir ? "open" : ""}><summary><span class="fc-l">${esc(l)}</span><span class="fc-v"></span><span class="chev" aria-hidden="true">›</span></summary>
+        <div class="fc-ed campo">${editor(k, l, t, o)}${NOTA_CAMPO[k] ? `<p class="mute" style="margin:8px 0 0;font-size:14px">${NOTA_CAMPO[k]}</p>` : ""}</div></details>`).join("")}</div>`).join("")}
+      <div class="guardar-barra"><div id="f-resumen" aria-live="polite">Sin cambios todavía.</div>
+        <div class="guardar-fila"><input id="f-motivo" placeholder="Motivo (opcional), ej. subvira en C12" aria-label="Motivo (opcional)">
+          <button type="submit">Guardar</button></div></div>`;
+    resumir();
+    const ab = abrir && f.querySelector(`.fc[data-k="${abrir}"]`);
+    if (ab) setTimeout(() => { ab.scrollIntoView({ block: "center" }); ab.querySelector("input,textarea,button")?.focus({ preventScroll: true }); }, 50);
+  };
   const leer = () => {
-    const n = { ...ficha };
+    const n = { ...inicio };
     f.querySelectorAll("[data-f]").forEach((x) => {
       const k = x.dataset.f, t = TIPO_FICHA[k], s = x.value.trim();
       n[k] = s === "" ? null : t === "mm" || t === "cm" || t === "num" ? decimal(s.replace("−", "-")) : s;
-      if ((t === "mm" || t === "cm" || t === "num") && s !== "" && n[k] === null) n[k] = ficha[k] ?? null;   // texto que no es número: no cambia
+      if ((t === "mm" || t === "cm" || t === "num") && s !== "" && n[k] === null) n[k] = inicio[k] ?? null;   // texto que no es número: no cambia
     });
     Object.assign(n, elegidos);
     return n;
   };
-  const resumir = () => {
+  function resumir() {
     const n = leer(), ks = diferencias(ficha, n);
-    document.getElementById("f-resumen").textContent = ks.length ? "Se guarda: " + textoCambios(ficha, Object.fromEntries(ks.map((k) => [k, n[k]]))) : "Sin cambios todavía.";
-  };
+    for (const [k, , t] of CAMPOS_FICHA) {
+      const d = f.querySelector(`.fc[data-k="${k}"]`), cam = cambio(k, t, n);
+      d.classList.toggle("cambiado", cam);
+      d.querySelector(".fc-v").innerHTML = `<b>${esc(valorFila(k, t, n))}</b>${cam ? `<small>antes ${esc(valorFila(k, t, ficha))}</small>` : ""}`;
+    }
+    document.getElementById("f-resumen").innerHTML = ks.length
+      ? `<b>Cambias ${ks.length === 1 ? "1 cosa" : ks.length + " cosas"}:</b> ${esc(textoCambios(ficha, Object.fromEntries(ks.map((k) => [k, n[k]]))))}` : "Sin cambios todavía.";
+  }
   f.addEventListener("click", (e) => {
     const b = e.target.closest("[data-v]");
     if (b) {
       const k = b.closest("[data-seg]").dataset.seg, v = TIPO_FICHA[k] === "pos5" ? +b.dataset.v : b.dataset.v;
-      elegidos[k] = igual(leer()[k], v) && TIPO_FICHA[k] === "pos5" ? null : v;   // tocar de nuevo la posición la borra
+      elegidos[k] = igual(leer()[k], v) && !OPC_FICHA[k]?.fija ? null : v;   // tocar de nuevo la posición la borra
       b.parentElement.querySelectorAll("[data-v]").forEach((x) => x.setAttribute("aria-pressed", String(igual(elegidos[k], TIPO_FICHA[k] === "pos5" ? +x.dataset.v : x.dataset.v))));
+      b.parentElement.parentElement.querySelectorAll("[data-viejo]").forEach((x) => x.remove());
+      resumir();
+    }
+    const bb = e.target.closest("[data-bv],[data-quitar-barra],[data-agregar-barra],[data-sin-barras]");
+    if (bb) {
+      const caja = bb.closest("[data-barras]"), k = caja.dataset.barras;
+      const bs = Array.isArray(leer()[k]) ? [...leer()[k]] : [];
+      if (bb.dataset.bv) { const i = +bb.dataset.barra; bs[i] = bs[i] === bb.dataset.bv ? null : bb.dataset.bv; }
+      else if (bb.dataset.quitarBarra !== undefined) bs.splice(+bb.dataset.quitarBarra, 1);
+      else if (bb.hasAttribute("data-agregar-barra")) bs.push(null);
+      else bs.length = 0;
+      elegidos[k] = bs;
+      caja.innerHTML = barrasHtml(bs);
       resumir();
     }
     const s = e.target.closest("[data-paso]");
@@ -1505,60 +1627,142 @@ function fichaCambiar(p, ficha, base) {
       resumir();
     }
   });
-  f.addEventListener("input", resumir);
+  f.addEventListener("input", (e) => {
+    if (e.target.dataset.f === "chasis") {   // las posiciones de la altura delantera dependen del chasis
+      const n = leer();
+      f.querySelectorAll("[data-lista]").forEach((d) => {
+        const k = d.dataset.lista, o = OPC_FICHA[k];
+        if (typeof o.opciones === "function") d.innerHTML = botonesLista(k, n[k], o.opciones(n), o);
+      });
+    }
+    resumir();
+  });
+  const partir = document.getElementById("f-partir");
+  if (partir) partir.onchange = () => {
+    const o = origenes.find((x) => x.id === partir.value);
+    inicio = { ...ficha, ...(o ? o.valores : {}) };
+    armar();
+    const n = diferencias(ficha, inicio).length;
+    document.getElementById("f-partir-txt").textContent = !o ? "" : n
+      ? `Se cargó “${o.txt}”: cambia ${n === 1 ? "1 cosa" : n + " cosas"} respecto del setup puesto (marcadas en amarillo). Ajusta lo que quieras y toca Guardar.`
+      : `“${o.txt}” es igual al setup puesto.`;
+  };
   f.onsubmit = (e) => {
     e.preventDefault();
     const n = leer(), ks = diferencias(ficha, n);
     if (!ks.length) { aviso("No cambiaste nada"); return; }
+    const o = partir && origenes.find((x) => x.id === partir.value);
     encolarSetup("setup_cambios", {
-      id: crypto.randomUUID(), piloto_id: p.id, origen: "ficha", motivo: document.getElementById("f-motivo").value.trim() || null,
+      id: crypto.randomUUID(), piloto_id: p.id, origen: o && o.id.startsWith("g") ? "guardado" : "ficha", detalle: o ? o.txt : null,
+      motivo: document.getElementById("f-motivo").value.trim() || null,
       valores: Object.fromEntries(ks.map((k) => [k, n[k] ?? null])), antes: Object.fromEntries(ks.map((k) => [k, ficha[k] ?? null])),
       por_nombre: primerNombre(), en: ahora(),
     });
     aviso("Setup guardado");
     location.hash = base;
   };
+  armar(ctx.abrir);
 }
 
+// La ficha en pocas líneas: solo lo anotado, en el orden de la ficha.
+function fichaCompacta(f) {
+  return `<div class="campos-ver">${CAMPOS_FICHA.filter(([k, , t]) => k !== "notas" && (t === "ruedas" ? RUEDAS.some(([c]) => f[c] != null) : f[k] != null && f[k] !== ""))
+    .map(([k, l, t]) => `<div class="campo-ver"><span>${esc(l)}</span><b>${t === "ruedas" ? RUEDAS.map(([c, ab]) => `${ab} ${esc(mostrarCampo(c, f[c]))}`).join(" · ") : esc(mostrarCampo(k, f[k]))}</b></div>`).join("")}</div>`;
+}
+const lugarTanda = (t) => [t.circuito, t.trazado].filter(Boolean).join(" ");
+// Pestaña "Por fecha": cada día con telemetría, dónde fue y con qué setup salió (según lo anotado en la app a esa hora).
+function fichaFechas(p, ficha, cambios, tandas, cabeza, quien) {
+  const base = `#/setup/${p.id}`;
+  if (tandas === null) { pintar(`${cabeza}${error("Sin señal. Esta pestaña necesita conexión la primera vez.")}`); return; }
+  const dias = new Map();
+  for (const t of tandas) { if (!dias.has(t.fecha)) dias.set(t.fecha, []); dias.get(t.fecha).push(t); }
+  const bloques = [...dias.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([fecha, ts]) => {
+    ts = ts.map((t) => ({ ...t, en: instanteTanda(t.fecha, t.hora_inicio) })).sort((a, b) => a.en - b.en);
+    const ini = ts[0].en, fin = ts[ts.length - 1].en;
+    const f0 = fichaEn(p, cambios, ini);
+    const mejor = ts.filter((t) => t.mejor_vuelta_s != null).sort((a, b) => a.mejor_vuelta_s - b.mejor_vuelta_s)[0];
+    const lugares = [...new Set(ts.map(lugarTanda))].join(" · ");
+    // Línea de tiempo: las tandas y los cambios anotados entre la primera y la última.
+    const hechos = [...ts.map((t) => ({ en: t.en, orden: 1, html: `<li><a href="#/tanda/${esc(t.id)}"><b>${esc(horaCorta(t.en.toISOString()))}</b> · ${esc(t.archivo)}${t.mejor_vuelta_s != null ? ` · ${esc(tiempo(+t.mejor_vuelta_s))}${t.mejor_vuelta_n ? ` (V${esc(t.mejor_vuelta_n)})` : ""}` : ""}</a>${t === mejor && ts.length > 1 ? ' <span class="chip ok">mejor del día</span>' : ""}</li>` })),
+      ...cambios.filter((c) => new Date(c.en) > ini && new Date(c.en) <= fin).map((c) => ({ en: new Date(c.en), orden: 0,
+        html: `<li class="cam"><b>${esc(horaCorta(c.en))}</b> · ${quien(c)} cambió: ${esc(textoCambios(c.antes, c.valores))}</li>` }))].sort((a, b) => a.en - b.en || a.orden - b.orden);
+    const ks = diferencias(ficha, f0).filter((k) => f0[k] != null && f0[k] !== "");   // solo lo que estaba anotado ese día
+    return `<div class="tarjeta dia" data-dia="${esc(fecha)}"><div class="entre"><h3>${esc(fechaLarga(fecha))}</h3><span class="chip">${esc(lugares || "—")}</span></div>
+      <p class="mute" style="margin:4px 0 0">${ts.length} ${ts.length === 1 ? "tanda" : "tandas"}${mejor ? ` · mejor ${esc(tiempo(+mejor.mejor_vuelta_s))}` : ""}</p>
+      <ul class="dia-t">${hechos.map((h) => h.html).join("")}</ul>
+      <details><summary>Setup con que salió a las ${esc(horaCorta(ini.toISOString()))}</summary>${fichaCompacta(f0)}
+        <p class="dif">${ks.length ? `<strong>Respecto del actual:</strong> ${esc(ks.map((k) => `${ETIQ_FICHA[k]} ${mostrarCampo(k, f0[k])} (ahora ${mostrarCampo(k, ficha[k])})`).join(" · "))}` : "Lo anotado ese día es igual al setup actual."}</p></details>
+      ${puedeEditar() ? `<p class="fila" style="margin:8px 0 0"><button type="button" class="sec" data-guardar-dia="${esc(fecha)}">Guardar este setup con un nombre</button></p>` : ""}</div>`;
+  });
+  pintar(`${cabeza}
+    <p class="mute">Cada día con telemetría subida: dónde corrió, sus tandas y el setup con que salió, según lo anotado en la app a esa hora. Los cambios del día aparecen entre las tandas.</p>
+    <div id="dias">${bloques.join("") || `<p class="mute">Todavía no hay tandas de ${esc(p.nombre_corto)}. Cuando se sube su telemetría, cada día aparece aquí con el setup que tenía.</p>`}</div>`);
+  document.getElementById("dias").onclick = (e) => {
+    const b = e.target.closest("[data-guardar-dia]");
+    if (!b) return;
+    const fecha = b.dataset.guardarDia, ts = dias.get(fecha).map((t) => ({ ...t, en: instanteTanda(t.fecha, t.hora_inicio) })).sort((a, c) => a.en - c.en);
+    const lugar = lugarTanda(ts[0]);
+    const [y, m, d] = fecha.split("-").map(Number);
+    formGuardar(b.parentElement, p, fichaEn(p, cambios, ts[0].en), {
+      nombre: [lugar, new Date(y, m - 1, d).toLocaleDateString("es-CL", { day: "numeric", month: "short" })].filter(Boolean).join(" · "), fecha, trazado: lugar,
+    }, [...new Set(tandas.map(lugarTanda).filter(Boolean))], () => vistaFicha(p.id, "fechas"), () => vistaFicha(p.id, "guardados"));
+  };
+}
+
+// Formulario para guardar un setup con nombre, fecha en que se usó y trazado.
+function formGuardar(donde, p, valores, pre, lugares, alCancelar, alGuardar) {
+  donde.innerHTML = `<form id="f-guardar" class="tarjeta suave"><h3>Guardar el setup</h3>
+    <label for="g-nombre">Nombre</label><input id="g-nombre" required maxlength="80" placeholder="ej. KLP T-4" value="${esc(pre.nombre || "")}">
+    <div class="campos" style="margin-top:10px"><div class="campo"><label for="g-fecha">Fecha en que se usó</label><input id="g-fecha" type="date" value="${esc(pre.fecha || hoyIso())}"></div>
+      <div class="campo"><label for="g-trazado">Circuito y trazado</label><input id="g-trazado" list="g-lugares" maxlength="60" placeholder="ej. KLP T-4" value="${esc(pre.trazado || "")}">
+        <datalist id="g-lugares">${lugares.map((l) => `<option value="${esc(l)}">`).join("")}</datalist></div></div>
+    <label for="g-nota" style="margin-top:10px">Nota <span class="mute">(opcional)</span></label><textarea id="g-nota" rows="2" placeholder="Qué se probó y cómo resultó"></textarea>
+    <p class="fila" style="margin-top:12px"><button type="submit">Guardar</button><button class="sec" type="button" id="g-cancelar">Cancelar</button></p></form>`;
+  document.getElementById("g-nombre").focus();
+  document.getElementById("g-cancelar").onclick = alCancelar;
+  document.getElementById("f-guardar").onsubmit = (e) => {
+    e.preventDefault();
+    const nombre = document.getElementById("g-nombre").value.trim();
+    if (!nombre) return;
+    encolarSetup("setups_guardados", { id: crypto.randomUUID(), piloto_id: p.id, nombre, nota: document.getElementById("g-nota").value.trim() || null,
+      fecha: document.getElementById("g-fecha").value || null, trazado: document.getElementById("g-trazado").value.trim() || null,
+      valores: Object.fromEntries(CLAVES_FICHA.map((k) => [k, valores[k] ?? null])), por_nombre: primerNombre(), creado_en: ahora() });
+    aviso("Setup guardado como “" + nombre + "”");
+    alGuardar();
+  };
+}
+
+// Lo que un setup guardado tiene anotado y es distinto de la ficha (lo que no tiene anotado no se toca).
+const difGuardado = (ficha, valores) => diferencias(ficha, valores).filter((k) => valores[k] != null && valores[k] !== "");
 // Pestaña de setups guardados: el nombre lo ponen ellos (ej. "KLP T-4").
-function fichaGuardados(p, ficha, guardados, cabeza, quien) {
+function fichaGuardados(p, ficha, guardados, cabeza, quien, tandas) {
   const base = `#/setup/${p.id}`;
   pintar(`${cabeza}
-    <p class="mute">Fotos del setup completo con un nombre: la base de la temporada, el de un trazado, una prueba. “Usar este setup” lo carga en la ficha y queda en el historial.</p>
+    <p class="mute">Fotos del setup completo con un nombre, la fecha en que se usó y el trazado: la base de la temporada, el de un trazado, una prueba. “Usar este setup” lo carga en la ficha y queda en el historial.</p>
     ${puedeEditar() ? '<div id="g-form"><button class="sec" type="button" id="g-abrir">+ Guardar el setup actual con un nombre</button></div>' : avisoSoloVer("los setups guardados")}
     <div id="g-lista">${guardados.map((g) => {
-      const ks = diferencias(ficha, g.valores);
+      const ks = difGuardado(ficha, g.valores);
       const dif = ks.map((k) => `${ETIQ_FICHA[k]} ${mostrarCampo(k, g.valores[k])} (ahora ${mostrarCampo(k, ficha[k])})`).join(" · ");
       const puedeBorrar = puedeEditar() && (estado.miembro.rol === "admin" || (g.por && g.por === estado.sesion?.user?.email?.toLowerCase()) || g.sinSubir);
-      return `<div class="tarjeta guar"><div class="entre"><h3>${esc(g.nombre)}</h3><small class="mute">${esc(cuandoCorto(g.creado_en))} · ${quien(g)}${g.sinSubir ? ' <span class="chip mal">sin subir</span>' : ""}</small></div>
+      const uso = [g.fecha ? "Usado el " + fechaLarga(g.fecha) : null, g.trazado].filter(Boolean).join(" · ");
+      return `<div class="tarjeta guar"><div class="entre"><h3>${esc(g.nombre)}</h3><small class="mute">Guardado ${esc(cuandoCorto(g.creado_en))} · ${quien(g)}${g.sinSubir ? ' <span class="chip mal">sin subir</span>' : ""}</small></div>
+        ${uso ? `<p class="uso">${esc(uso)}</p>` : ""}
         ${g.nota ? `<p>${esc(g.nota)}</p>` : ""}
         <p class="dif">${ks.length ? `<strong>Respecto del actual:</strong> ${esc(dif)}` : "Igual al setup actual."}</p>
         <p class="fila">${ks.length && puedeEditar() ? `<button type="button" data-usar="${esc(g.id)}">Usar este setup</button>` : ""}
           ${puedeBorrar && !g.sinSubir ? `<button class="link" type="button" data-borrar="${esc(g.id)}">Borrar</button>` : ""}</p></div>`;
     }).join("") || '<p class="mute">Todavía no hay setups guardados.</p>'}</div>`);
   if (document.getElementById("g-abrir")) document.getElementById("g-abrir").onclick = () => {
-    document.getElementById("g-form").innerHTML = `<form id="f-guardar" class="tarjeta suave"><h3>Guardar el setup actual</h3>
-      <label for="g-nombre">Nombre</label><input id="g-nombre" required maxlength="80" placeholder="ej. KLP T-4">
-      <label for="g-nota" style="margin-top:10px">Nota <span class="mute">(opcional)</span></label><textarea id="g-nota" rows="2" placeholder="Qué se probó y cómo resultó"></textarea>
-      <p class="fila" style="margin-top:12px"><button type="submit">Guardar</button><button class="sec" type="button" id="g-cancelar">Cancelar</button></p></form>`;
-    document.getElementById("g-nombre").focus();
-    document.getElementById("g-cancelar").onclick = () => fichaGuardados(p, ficha, guardados, cabeza, quien);
-    document.getElementById("f-guardar").onsubmit = (e) => {
-      e.preventDefault();
-      const nombre = document.getElementById("g-nombre").value.trim();
-      if (!nombre) return;
-      encolarSetup("setups_guardados", { id: crypto.randomUUID(), piloto_id: p.id, nombre, nota: document.getElementById("g-nota").value.trim() || null,
-        valores: Object.fromEntries(CLAVES_FICHA.map((k) => [k, ficha[k] ?? null])), por_nombre: primerNombre(), creado_en: ahora() });
-      aviso("Setup guardado como “" + nombre + "”");
-      vistaFicha(p.id, "guardados");
-    };
+    const ult = tandas[0];   // la tanda más reciente del piloto sugiere el trazado
+    formGuardar(document.getElementById("g-form"), p, ficha, { trazado: ult ? lugarTanda(ult) : "" }, [...new Set(tandas.map(lugarTanda).filter(Boolean))],
+      () => fichaGuardados(p, ficha, guardados, cabeza, quien, tandas), () => vistaFicha(p.id, "guardados"));
   };
   document.getElementById("g-lista").onclick = async (e) => {
     const u = e.target.closest("[data-usar]"), b = e.target.closest("[data-borrar]");
     if (u) {
       if (u.dataset.ok !== "1") { u.dataset.ok = "1"; u.textContent = "Toca de nuevo para cargarlo en la ficha"; return; }
       const g = guardados.find((x) => x.id === u.dataset.usar);
-      const ks = diferencias(ficha, g.valores);
+      const ks = difGuardado(ficha, g.valores);
       encolarSetup("setup_cambios", { id: crypto.randomUUID(), piloto_id: p.id, origen: "guardado", detalle: g.nombre,
         valores: Object.fromEntries(ks.map((k) => [k, g.valores[k] ?? null])), antes: Object.fromEntries(ks.map((k) => [k, ficha[k] ?? null])),
         por_nombre: primerNombre(), en: ahora() });
@@ -1841,7 +2045,7 @@ async function render() {
     else if (r.nombre === "checklist") await vistaChecklist();
     else if (r.nombre === "check") await vistaCheck(r.partes[0]);
     else if (r.nombre === "listas") await vistaListas();
-    else if (r.nombre === "setup") await (r.partes[0] ? vistaFicha(r.partes[0], r.partes[1]) : vistaSetup());
+    else if (r.nombre === "setup") await (r.partes[0] ? vistaFicha(r.partes[0], r.partes[1], r.partes[2]) : vistaSetup());
     else if (r.nombre === "tandas") await vistaTandas();
     else if (r.nombre === "galeria") vistaGaleria();
     else await vistaInicio();
