@@ -1325,8 +1325,8 @@ const BARRA = ["Apretada", "Suelta"];
 const alturaCinco = (chasis) => /kart\s*republic|\bkr\s*\d|\bkr\b|ma(?:t)?ch\s*-?\s*1/i.test(chasis || "");
 const SECCIONES_FICHA = [
   ["Chasis", [["chasis", "Marca y modelo", "texto", { ph: "ej. Kart Republic KR2" }], ["kart_numero", "Kart N°", "texto"], ["chasis_anio", "Año", "texto"]]],
-  ["Tren delantero", [["trocha_del", "Trocha delantera", "pos5"], ["caster", "Cáster (excéntrica)", "lista", { opciones: CASTER }], ["camber_izq", "Cámber izquierdo", "mm", { paso: 1 }],
-    ["camber_der", "Cámber derecho", "mm", { paso: 1 }], ["excentrica", "Excéntrica (posición)", "texto"], ["convergencia", "Convergencia", "mm"],
+  ["Tren delantero", [["trocha_del", "Trocha delantera", "pos5"], ["caster", "Excéntrica (cáster)", "lista", { opciones: CASTER }], ["camber_izq", "Cámber izquierdo", "mm", { paso: 1 }],
+    ["camber_der", "Cámber derecho", "mm", { paso: 1 }], ["excentrica", "Excéntrica (anotado antes)", "texto", { oculto: true }], ["convergencia", "Convergencia", "mm"],
     ["altura_del", "Altura delantera", "lista", { opciones: (f) => (alturaCinco(f.chasis) ? ALTURA5 : ALTURA3), nota5: true }], ["barra_del", "Barra delantera", "texto"],
     ["masas_del", "Masas delanteras", "lista", { opciones: MASAS }]]],
   ["Tren trasero", [["trocha_tras", "Trocha trasera", "cm", { paso: 0.5, ph: "ej. 139,0" }], ["eje", "Eje", "lista", { opciones: EJE }], ["largo_masas", "Masas traseras", "lista", { opciones: MASAS }], ["altura_tras", "Altura trasera", "lista", { opciones: ALTURA3 }]]],
@@ -1339,6 +1339,8 @@ const SECCIONES_FICHA = [
   ["Notas", [["notas", "Notas", "nota"]]],
 ];
 const CAMPOS_FICHA = SECCIONES_FICHA.flatMap(([, cs]) => cs);
+// Un campo oculto (ej. la excéntrica escrita a mano, reemplazada por los botones del cáster) solo se muestra si tiene algo anotado.
+const seMuestra = (f) => ([k, , , o]) => !o?.oculto || (f[k] != null && f[k] !== "");
 const CLAVES_FICHA = CAMPOS_FICHA.flatMap(([k, , t]) => (t === "ruedas" ? RUEDAS.map((r) => r[0]) : [k]));
 const ETIQ_FICHA = Object.fromEntries([...CAMPOS_FICHA.map(([k, l]) => [k, l]), ...RUEDAS.map(([c, ab]) => [c, "Presión " + ab])]);
 const OPC_FICHA = Object.fromEntries(CAMPOS_FICHA.map(([k, , , o]) => [k, o || {}]));
@@ -1487,7 +1489,7 @@ async function vistaFicha(pilotoId, pestana, abrir) {
   pintar(`${cabeza}
     <p class="mute">${ult ? `Setup actual · cambiado ${esc(cuandoCorto(ult.en))} por ${quien(ult)}` : "Todavía no se ha anotado nada. Lo que se anote queda guardado hasta que alguien lo cambie."}</p>
     ${puedeEditar() ? `<p class="fila"><a class="boton" href="${base}/cambiar">Cambiar setup</a></p><p class="mute" style="margin-top:-4px">O toca un dato para cambiar solo ese.</p>` : avisoSoloVer("el setup")}
-    ${SECCIONES_FICHA.map(([s, cs]) => `<h2>${esc(s)}</h2><div class="campos-ver">${cs.map(([k, l, t]) =>
+    ${SECCIONES_FICHA.map(([s, cs]) => `<h2>${esc(s)}</h2><div class="campos-ver">${cs.filter(seMuestra(ficha)).map(([k, l, t]) =>
       `<${puedeEditar() ? `a href="${base}/cambiar/${k}"` : "div"} class="campo-ver${t === "nota" || t === "ruedas" ? " ancho" : ""}${puedeEditar() ? " editable" : ""}"><span>${esc(l)}</span>${t === "nota" ? `<p>${esc(ficha.notas || "—")}</p>` : valorHtml(k, t)}</${puedeEditar() ? "a" : "div"}>${k === "camber_der" ? totalCamber : ""}`).join("")}</div>`).join("")}
     <h2>Historial</h2>
     ${cambios.length ? `<ul class="hist">${[...cambios].reverse().map((c) => `<li><b>${esc(cuandoCorto(c.en))} · ${quien(c)}</b>
@@ -1565,7 +1567,7 @@ function fichaCambiar(p, ficha, base, ctx = {}) {
   const cambio = (k, t, n) => (t === "ruedas" ? RUEDAS.some(([c]) => !igual(ficha[c], n[c])) : !igual(ficha[k], n[k]));
   const armar = (abrir) => {
     elegidos = {};
-    f.innerHTML = `${SECCIONES_FICHA.map(([sec, cs]) => `<h2>${esc(sec)}</h2><div class="fcs">${cs.map(([k, l, t, o]) =>
+    f.innerHTML = `${SECCIONES_FICHA.map(([sec, cs]) => `<h2>${esc(sec)}</h2><div class="fcs">${cs.filter(seMuestra(inicio)).map(([k, l, t, o]) =>
       `<details class="fc" data-k="${k}" ${k === abrir ? "open" : ""}><summary><span class="fc-l">${esc(l)}</span><span class="fc-v"></span><span class="chev" aria-hidden="true">›</span></summary>
         <div class="fc-ed campo">${editor(k, l, t, o)}${NOTA_CAMPO[k] ? `<p class="mute" style="margin:8px 0 0;font-size:14px">${NOTA_CAMPO[k]}</p>` : ""}</div></details>`).join("")}</div>`).join("")}
       <div class="guardar-barra"><div id="f-resumen" aria-live="polite">Sin cambios todavía.</div>
@@ -1589,6 +1591,7 @@ function fichaCambiar(p, ficha, base, ctx = {}) {
     const n = leer(), ks = diferencias(ficha, n);
     for (const [k, , t] of CAMPOS_FICHA) {
       const d = f.querySelector(`.fc[data-k="${k}"]`), cam = cambio(k, t, n);
+      if (!d) continue;
       d.classList.toggle("cambiado", cam);
       d.querySelector(".fc-v").innerHTML = `<b>${esc(valorFila(k, t, n))}</b>${cam ? `<small>antes ${esc(valorFila(k, t, ficha))}</small>` : ""}`;
     }
