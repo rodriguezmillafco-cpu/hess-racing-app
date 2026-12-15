@@ -6,6 +6,8 @@ La app le pasa el CSV como texto y recibe un JSON con todo lo que guarda en Supa
 from __future__ import annotations
 
 import os
+
+import numpy as np
 import tempfile
 from datetime import datetime
 
@@ -43,6 +45,18 @@ def _sesion(texto: str, nombre: str, ruta_trazado: str):
 
 def _traza(r) -> dict:
     return {c: r[c].round(3).tolist() for c in CANALES_TRAZA if c in r}
+
+
+def _mapa(r) -> dict | None:
+    """Recorrido GPS de la vuelta A en metros (x al este, y al norte desde la meta), en la misma
+    grilla de distancia que traza_a, para dibujar el trazado. En metros porque el JSON redondea a 4 decimales
+    y 0,0001° de latitud son 11 m."""
+    if "lat" not in r or "lon" not in r or not r["lat"].notna().any():
+        return None
+    lat0 = float(r["lat"].dropna().iloc[0]); lon0 = float(r["lon"].dropna().iloc[0])
+    x = (r["lon"] - lon0) * 111_320 * np.cos(np.radians(lat0))
+    y = (r["lat"] - lat0) * 110_540
+    return {"x": x.round(1).tolist(), "y": y.round(1).tolist()}
 
 
 def analizar_texto(texto: str, nombre: str, ruta_trazado: str) -> str:
@@ -101,5 +115,6 @@ def comparar_textos(texto_a: str, nombre_a: str, vuelta_a: int, etiqueta_a: str,
         "resumen": resumen_versus(tabla, etiqueta_a, etiqueta_b),
         "traza_a": _traza(ra), "traza_b": _traza(rb),
         "delta": {"dn": list(delta.index.round(1)), "s": delta.round(3).tolist()},
-        "curvas_trazado": [{"n": c.n, "apex_m": c.apex_m} for c in trazado.curvas],
+        "curvas_trazado": [{"n": c.n, "apex_m": c.apex_m, "giro": c.giro, "tipo": c.tipo} for c in trazado.curvas],
+        "mapa": _mapa(ra),
     })

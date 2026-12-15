@@ -54,7 +54,7 @@ def comparar_vueltas(ra: pd.DataFrame, rb: pd.DataFrame, trazado: Trazado,
         a, b = ma.loc[c.n], mb.loc[c.n]
         dif = b.tramo_s - a.tramo_s
         if abs(dif) < RUIDO_S:
-            gana, razon = "empate", "Dentro del ruido (±20 ms)"
+            gana, razon = "empate", "Dentro del ruido (±0.020 s)"
         elif dif > 0:
             gana, razon = nombre_a, razon_breve(nombre_a, a, b)
         else:
@@ -65,6 +65,8 @@ def comparar_vueltas(ra: pd.DataFrame, rb: pd.DataFrame, trazado: Trazado,
             "dif_ms": round(dif * 1000),
             "gana": gana,
             f"apex_{nombre_a}": a.apex_kmh, f"apex_{nombre_b}": b.apex_kmh,
+            f"apex_m_{nombre_a}": a.apex_m, f"apex_m_{nombre_b}": b.apex_m,
+            f"v_frenada_{nombre_a}": a.v_frenada_kmh, f"v_frenada_{nombre_b}": b.v_frenada_kmh,
             f"frenada_m_{nombre_a}": a.frenada_m, f"frenada_m_{nombre_b}": b.frenada_m,
             f"g_{nombre_a}": a.g_frenada, f"g_{nombre_b}": b.g_frenada,
             f"salida_{nombre_a}": a.salida_fija_kmh, f"salida_{nombre_b}": b.salida_fija_kmh,

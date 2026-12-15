@@ -133,7 +133,36 @@ function motor(accion, args = {}) {
 }
 
 // ── Gráfico de líneas (SVG a tamaño real) ─────────────────────────────
-function grafico(div, { series, xmax, marcas = [], cero = false, unidad = "" }) {
+// Valor de una serie en la distancia x (las series vienen en una grilla ordenada).
+function valorEn(xs, ys, x) {
+  let lo = 0, hi = xs.length - 1;
+  if (hi < 0) return NaN;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
+  return Math.abs(xs[hi] - x) < Math.abs(xs[lo] - x) ? ys[hi] : ys[lo];
+}
+// alCursor(x): se llama al mover el dedo o el mouse sobre el gráfico; div._cursor(x | null) dibuja la línea.
+// textoCursor(x) arma lo que se muestra junto a la línea.
+function grafico(div, { series, xmax, marcas = [], cero = false, unidad = "", alCursor = null, textoCursor = null }) {
+  let escala = null, cursorX = null;
+  const dibujarCursor = () => {
+    const g = div.querySelector(".cursor"), tip = div.querySelector(".tip");
+    if (!g || !escala) return;
+    if (cursorX === null) { g.innerHTML = ""; if (tip) tip.hidden = true; return; }
+    const { X, Y, m, H, W } = escala, x = X(cursorX);
+    let h = `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${H - m.b}" stroke="var(--ink)" stroke-width="1"/>`;
+    for (const se of series) {
+      const y = valorEn(se.x, se.y, cursorX);
+      if (isFinite(y)) h += `<circle cx="${x}" cy="${Y(y)}" r="4.5" fill="${se.color}" stroke="var(--bg)" stroke-width="2"/>`;
+    }
+    g.innerHTML = h;
+    if (tip && textoCursor) {
+      tip.innerHTML = textoCursor(cursorX);
+      tip.hidden = false;
+      const izq = x > W / 2;
+      tip.style.left = izq ? "" : `${x + 10}px`;
+      tip.style.right = izq ? `${W - x + 10}px` : "";
+    }
+  };
   const dibujar = () => {
     const W = div.clientWidth, H = div.clientHeight;
     if (!W || !H) return;
@@ -146,6 +175,7 @@ function grafico(div, { series, xmax, marcas = [], cero = false, unidad = "" }) 
     ymin -= pad; ymax += pad;
     const X = (x) => m.l + (x / xmax) * (W - m.l - m.r);
     const Y = (y) => H - m.b - ((y - ymin) / (ymax - ymin)) * (H - m.t - m.b);
+    escala = { X, Y, m, H, W };
     let s = "";
     const paso = Math.pow(10, Math.floor(Math.log10((ymax - ymin) / 4)));
     const tick = [1, 2, 5, 10].map((k) => k * paso).find((k) => (ymax - ymin) / k <= 5) || paso * 10;
@@ -169,8 +199,22 @@ function grafico(div, { series, xmax, marcas = [], cero = false, unidad = "" }) 
       s += `<path d="${d}" fill="none" stroke="${se.color}" stroke-width="2" stroke-linejoin="round"/>`;
     }
     s += `<text x="${W - m.r}" y="${H - 6}" text-anchor="end">m</text>`;
-    div.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(div.dataset.titulo || "Gráfico")}">${s}</svg>`;
+    div.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(div.dataset.titulo || "Gráfico")}">${s}<g class="cursor"></g></svg>`
+      + (textoCursor ? '<div class="tip" hidden></div>' : "");
+    dibujarCursor();
+    if (alCursor) {
+      const svg = div.querySelector("svg");
+      const mover = (ev) => {
+        const r = svg.getBoundingClientRect();
+        const x = ((ev.clientX - r.left) - m.l) / (W - m.l - m.r) * xmax;
+        alCursor(Math.max(0, Math.min(xmax, x)));
+      };
+      svg.addEventListener("pointermove", mover);
+      svg.addEventListener("pointerdown", mover);
+      svg.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") alCursor(null); });
+    }
   };
+  div._cursor = (x) => { cursorX = x; dibujarCursor(); };
   const ro = new ResizeObserver(dibujar);
   ro.observe(div);
   div._ro = ro;
@@ -609,33 +653,187 @@ async function vistaVersus(q) {
     ev.target.disabled = false;
   };
 }
+// Quién va más rápido en cada punto: pendiente del delta acumulado en ±12 m.
+// Sube el delta (B pierde) = A más rápido. Bajo 3 ms en esos 24 m se toma como parejo.
+function quienVaMejor(dnMapa, delta) {
+  const d = dnMapa.map((x) => valorEn(delta.dn, delta.s, x));
+  const k = 6;
+  return d.map((_, i) => {
+    const i0 = Math.max(0, i - k), i1 = Math.min(d.length - 1, i + k);
+    const dd = d[i1] - d[i0];
+    return !isFinite(dd) || Math.abs(dd) < 0.003 ? 0 : dd > 0 ? 1 : -1;
+  });
+}
+
+// Trazado dibujado con el GPS de la vuelta A, pintado según quién va más rápido en cada punto.
+function mapaPista(div, { mx, my, dn, mejor, curvas, colorA, colorB, alCursor }) {
+  const ok = mx.map((v, i) => v !== null && my[i] !== null && isFinite(v) && isFinite(my[i]));
+  const px = mx, py = my.map((v) => -v);   // metros: x al este, y al norte (en pantalla, el norte arriba)
+  const xs = px.filter((_, i) => ok[i]), ys = py.filter((_, i) => ok[i]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const ancho = 1000, esc_ = ancho / Math.max(x1 - x0, y1 - y0), pad = 74;
+  const W = (x1 - x0) * esc_ + 2 * pad, H = (y1 - y0) * esc_ + 2 * pad;
+  const P = (i) => [pad + (px[i] - x0) * esc_, pad + (py[i] - y0) * esc_];
+  const cx = W / 2, cy = H / 2;
+  let s = "";
+  // Pista de fondo y, encima, tramos del color de quien va más rápido.
+  let base = "";
+  dn.forEach((_, i) => { if (ok[i]) { const [x, y] = P(i); base += `${base ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`; } });
+  s += `<path d="${base}Z" fill="none" stroke="var(--line)" stroke-width="20" stroke-linejoin="round" stroke-linecap="round"/>`;
+  let i = 0;
+  while (i < dn.length) {
+    const c = mejor[i]; let j = i, d = "";
+    while (j < dn.length && mejor[j] === c) { if (ok[j]) { const [x, y] = P(j); d += `${d ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`; } j++; }
+    if (j < dn.length && ok[j]) { const [x, y] = P(j); d += `L${x.toFixed(1)},${y.toFixed(1)}`; }
+    const color = c === 1 ? colorA : c === -1 ? colorB : "var(--mute)";
+    s += `<path d="${d}" fill="none" stroke="${color}" stroke-width="${c ? 9 : 4}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    i = j;
+  }
+  // Meta: raya a cuadros perpendicular a la pista y flecha del sentido de giro.
+  const iA = ok.findIndex(Boolean), iB = Math.min(dn.length - 1, iA + 4);
+  const [ex, ey] = P(iA), [nx, ny] = P(iB);
+  const L = Math.hypot(nx - ex, ny - ey) || 1, ux = (nx - ex) / L, uy = (ny - ey) / L;
+  s += `<line x1="${ex - uy * 22}" y1="${ey + ux * 22}" x2="${ex + uy * 22}" y2="${ey - ux * 22}" stroke="#000" stroke-width="8"/>`;
+  s += `<line x1="${ex - uy * 22}" y1="${ey + ux * 22}" x2="${ex + uy * 22}" y2="${ey - ux * 22}" stroke="#fff" stroke-width="8" stroke-dasharray="5.5 5.5"/>`;
+  const iF = Math.min(dn.length - 1, iA + 22), [fx, fy] = P(iF), [gx, gy] = P(Math.min(dn.length - 1, iF + 3));
+  const ang = (Math.atan2(gy - fy, gx - fx) * 180) / Math.PI;
+  s += `<path d="M-9,-8 L9,0 L-9,8 Z" transform="translate(${fx},${fy}) rotate(${ang})" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>`;
+  // Números de curva, hacia afuera de la pista; si chocan con uno anterior, más afuera.
+  const puestos = [];
+  for (const c of curvas) {
+    const k = dn.reduce((b, x, idx) => (Math.abs(x - c.apex_m) < Math.abs(dn[b] - c.apex_m) ? idx : b), 0);
+    const [ax, ay] = P(k), [bx, by] = P(Math.min(dn.length - 1, k + 2)), [zx, zy] = P(Math.max(0, k - 2));
+    let vx = -(by - zy), vy = bx - zx;
+    const n = Math.hypot(vx, vy) || 1; vx /= n; vy /= n;
+    if ((ax - cx) * vx + (ay - cy) * vy < 0) { vx = -vx; vy = -vy; }
+    let off = 48, lx = ax + vx * off, ly = ay + vy * off;
+    while (puestos.some(([qx, qy]) => Math.hypot(qx - lx, qy - ly) < 54) && off < 150) { off += 18; lx = ax + vx * off; ly = ay + vy * off; }
+    puestos.push([lx, ly]);
+    s += `<line x1="${ax}" y1="${ay}" x2="${lx}" y2="${ly}" stroke="var(--mute)" stroke-width="1.5"/>`;
+    s += `<circle cx="${lx}" cy="${ly}" r="25" fill="var(--bg)" stroke="var(--ink)" stroke-width="2.5"/>`;
+    s += `<text x="${lx}" y="${ly + 9}" text-anchor="middle" class="mapa-n">${c.n}</text>`;
+  }
+  div.innerHTML = `<svg viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" role="img" aria-label="Trazado con el color de quien va más rápido en cada punto">${s}<g class="cursor"></g></svg>`;
+  const svg = div.querySelector("svg"), gC = div.querySelector(".cursor");
+  div._cursor = (x) => {
+    if (x === null) { gC.innerHTML = ""; return; }
+    const k = dn.reduce((b, v, idx) => (Math.abs(v - x) < Math.abs(dn[b] - x) ? idx : b), 0);
+    if (!ok[k]) return;
+    const [qx, qy] = P(k);
+    gC.innerHTML = `<circle cx="${qx}" cy="${qy}" r="15" fill="var(--ink)" stroke="var(--bg)" stroke-width="5"/>`;
+  };
+  const tocar = (ev) => {
+    const r = svg.getBoundingClientRect(), sx = W / r.width, sy = H / r.height;
+    const x = (ev.clientX - r.left) * sx, y = (ev.clientY - r.top) * sy;
+    let k = -1, mejorD = Infinity;
+    dn.forEach((_, idx) => { if (!ok[idx]) return; const [qx, qy] = P(idx); const dd = Math.hypot(qx - x, qy - y); if (dd < mejorD) { mejorD = dd; k = idx; } });
+    if (k >= 0 && mejorD < 60) alCursor(dn[k]);
+  };
+  svg.addEventListener("pointerdown", tocar);
+  svg.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse" || ev.buttons) tocar(ev); });
+  svg.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") alCursor(null); });
+}
+
+const GIRO = { Der: "derecha", Izq: "izquierda" };
+
 function pintarVersus(r) {
   const A = r.a.etiqueta, B = r.b.etiqueta, res = r.resumen;
   const dif = r.dif_oficial_s;
   const gana = Math.abs(dif) < 0.0005 ? "Empate" : dif > 0 ? `${A} gana por ${num(Math.abs(dif), 3)} s` : `${B} gana por ${num(Math.abs(dif), 3)} s`;
+  const cvs = Object.fromEntries((r.curvas_trazado || []).map((c) => [`C${c.n}`, c]));
+  const filas = r.tabla.filter((f) => f.curva === "Recta" || /^C\d+$/.test(f.curva));
+  const enlaces = r.tabla.filter((f) => !(f.curva === "Recta" || /^C\d+$/.test(f.curva)));
+  const maxMs = Math.max(30, ...r.tabla.map((f) => Math.abs(f.dif_ms || 0)));
+  const seg = (ms) => num(Math.abs(ms) / 1000, 3) + "\u00a0s";   // la diferencia en segundos ("ms" se leía como metros por segundo)
+  const sv = (v, d = 1) => (v === null || v === undefined || Number.isNaN(+v) ? "—" : num(v, d));
+
+  const barra = (f) => {
+    const ms = f.dif_ms || 0, parejo = f.gana === "empate";
+    const w = Math.max(parejo ? 2 : 6, (Math.abs(ms) / maxMs) * 50);
+    const lado = ms > 0 ? `right:50%` : `left:50%`;
+    const color = parejo ? "var(--mute)" : ms > 0 ? "var(--a)" : "var(--b)";
+    return `<span class="dbar" aria-hidden="true"><i style="${lado};width:${w.toFixed(1)}%;background:${color}"></i></span>`;
+  };
+  const quien = (f) => (f.gana === "empate" ? '<span class="mute">parejo</span>' : `<b>${esc(f.gana)}</b>`);
+  const det = (f) => {
+    if (f.curva === "Recta") return `<p>Recta de meta a la frenada de C1. El tiempo aquí depende sobre todo de la salida de C14.</p>
+      <p class="mute">Tiempo en la recta: ${esc(A)} ${sv(f["tramo_" + A], 3)} s · ${esc(B)} ${sv(f["tramo_" + B], 3)} s</p>`;
+    if (!/^C\d+$/.test(f.curva)) return `<p>${esc(f.razon)}. Entre las dos curvas: ${f.gana === "empate" ? "parejos" : esc(f.gana) + " gana " + seg(f.dif_ms)}.</p>`;
+    const c = cvs[f.curva] || {};
+    const fr = isFinite(f["frenada_m_" + A]) || isFinite(f["frenada_m_" + B]);
+    const fila = (t, va, vb, u = "") => `<tr><th>${t}</th><td class="n">${va}${u}</td><td class="n">${vb}${u}</td></tr>`;
+    return `<p class="mute">${esc(GIRO[c.giro] ? "Hacia la " + GIRO[c.giro] : "")}${c.tipo ? " · " + esc(c.tipo) : ""}</p>
+      <table class="cxc-t"><thead><tr><th></th><th class="n"><i class="sw" style="background:var(--a)"></i>${esc(A)}</th><th class="n"><i class="sw" style="background:var(--b)"></i>${esc(B)}</th></tr></thead><tbody>
+      <tr class="grupo"><th colspan="3">Entrada</th></tr>
+      ${fr ? fila("Empieza a frenar", sv(f["frenada_m_" + A], 0), sv(f["frenada_m_" + B], 0), " m")
+        + fila("Velocidad al frenar", sv(f["v_frenada_" + A]), sv(f["v_frenada_" + B]), " km/h")
+        + fila("Frenada máxima", sv(f["g_" + A], 2), sv(f["g_" + B], 2), " g")
+        : `<tr><th colspan="3" class="mute">Sin frenada marcada: se pasa acelerando o solo levantando.</th></tr>`}
+      <tr class="grupo"><th colspan="3">Apex</th></tr>
+      ${fila("Velocidad mínima", sv(f["apex_" + A]), sv(f["apex_" + B]), " km/h")}
+      ${fila("Dónde", sv(f["apex_m_" + A], 0), sv(f["apex_m_" + B], 0), " m")}
+      <tr class="grupo"><th colspan="3">Salida</th></tr>
+      ${fila(`Velocidad a los ${c.apex_m ? Math.round(c.apex_m + 40) : "—"} m`, sv(f["salida_" + A]), sv(f["salida_" + B]), " km/h")}
+      </tbody></table>
+      <p class="porque"><b>Por qué</b> (interpretación): ${esc(f.razon)}</p>
+      <p class="mute peq">Tiempo en el tramo de esta curva: ${esc(A)} ${sv(f["tramo_" + A], 3)} s · ${esc(B)} ${sv(f["tramo_" + B], 3)} s</p>`;
+  };
+  const item = (f, sub = false) => `<li${sub ? ' class="enlace"' : ""}><details><summary>
+      <b class="cn">${esc(f.curva)}</b>${barra(f)}<span class="ms">${f.gana === "empate" ? "" : seg(f.dif_ms)}</span><span class="quien">${quien(f)}</span><span class="chev" aria-hidden="true">›</span>
+    </summary><div class="det">${det(f)}</div></details></li>`;
+  let lista = "";
+  for (const f of filas) {
+    lista += item(f);
+    for (const e of enlaces) if (e.curva.split("–").pop() === f.curva) lista += item(e, true);
+  }
+
   document.getElementById("res").innerHTML = `
     <h2>${esc(gana)}</h2>
     <div class="figs">
-      <div class="fig"><div class="num">${esc(r.a.tiempo)}</div><span>${esc(A)} · V${esc(r.a.vuelta)}</span></div>
-      <div class="fig"><div class="num">${esc(r.b.tiempo)}</div><span>${esc(B)} · V${esc(r.b.vuelta)}</span></div>
+      <div class="fig"><div class="num">${esc(r.a.tiempo)}</div><span><i class="sw" style="background:var(--a)"></i>${esc(A)} · V${esc(r.a.vuelta)}</span></div>
+      <div class="fig"><div class="num">${esc(r.b.tiempo)}</div><span><i class="sw" style="background:var(--b)"></i>${esc(B)} · V${esc(r.b.vuelta)}</span></div>
       <div class="fig"><div class="num">${esc((res["curvas_gana_" + A] || []).length)} / ${esc((res["curvas_gana_" + B] || []).length)}</div><span>curvas que gana cada uno</span></div>
     </div>
-    <div class="leyenda"><span><i style="background:var(--a)"></i>${esc(A)}</span><span><i style="background:var(--b)"></i>${esc(B)}</span></div>
-    <div class="grafico" id="g-v" data-titulo="Velocidad de las dos vueltas"></div>
-    <p class="mute" style="margin-top:6px">Delta acumulado: sobre cero, ${esc(B)} va perdiendo; bajo cero, va ganando.</p>
-    <div class="grafico bajo" id="g-d" data-titulo="Delta acumulado"></div>
+    <div class="vs-graf">
+      ${r.mapa ? `<div class="vs-mapa">
+        <div class="mapa" id="g-m"></div>
+        <div class="leyenda"><span><i style="background:var(--a);height:6px"></i>${esc(A)} más rápido</span><span><i style="background:var(--b);height:6px"></i>${esc(B)} más rápido</span><span><i style="background:var(--mute)"></i>parejos</span></div>
+        <p class="mute peq">Dibujado con el GPS de la vuelta de ${esc(A)}. Toca la pista o los gráficos para ver ese punto en los tres.</p>
+      </div>` : ""}
+      <div class="vs-lineas">
+        <div class="leyenda"><span><i style="background:var(--a)"></i>${esc(A)}</span><span><i style="background:var(--b)"></i>${esc(B)}</span></div>
+        <div class="grafico" id="g-v" data-titulo="Velocidad de las dos vueltas"></div>
+        <p class="mute" style="margin-top:6px">Delta acumulado: sobre cero, ${esc(B)} va perdiendo; bajo cero, va ganando.</p>
+        <div class="grafico bajo" id="g-d" data-titulo="Delta acumulado"></div>
+      </div>
+    </div>
     <h2>Curva por curva</h2>
-    <p class="mute">Diferencia = ${esc(B)} − ${esc(A)}: positivo, gana ${esc(A)}. Bajo 20 ms es ruido. Las razones son interpretaciones a partir de velocidad y g; no hay datos de acelerador, freno ni volante.</p>
-    <div class="scroll"><table><thead><tr><th>Curva</th><th class="n">${esc(A)}</th><th class="n">${esc(B)}</th><th class="n">Dif.</th><th>Gana</th><th class="n">Apex A / B</th><th>Por qué (interpretación)</th></tr></thead><tbody>
-      ${r.tabla.map((f) => `<tr><td class="nw">${esc(f.curva)}</td><td class="n">${num(f["tramo_" + A], 3)}</td><td class="n">${num(f["tramo_" + B], 3)}</td>
-        <td class="n">${f.dif_ms > 0 ? "+" : ""}${esc(f.dif_ms)} ms</td><td class="nw">${f.gana === "empate" ? '<span class="mute">empate</span>' : `<strong>${esc(f.gana)}</strong>`}</td>
+    <p class="mute">Cuánto gana cada uno en cada curva: la barra va hacia el lado del que gana, con la diferencia en segundos. Menos de 0.020 s (dos centésimas) es ruido. Toca una curva para ver entrada, apex y salida.</p>
+    <div class="cxc-cab"><span><i class="sw" style="background:var(--a)"></i>gana ${esc(A)}</span><span>gana ${esc(B)}<i class="sw" style="background:var(--b);margin:0 0 0 6px"></i></span></div>
+    <ol class="cxc">${lista}</ol>
+    <details class="tabla-todo"><summary>Ver todo como tabla</summary>
+    <p class="mute">Tramo = tiempo desde el punto más rápido antes de la curva hasta el punto más rápido antes de la siguiente. Diferencia = ${esc(B)} − ${esc(A)}: positivo, gana ${esc(A)}.</p>
+    <div class="scroll"><table><thead><tr><th>Curva</th><th class="n">Tramo ${esc(A)}</th><th class="n">Tramo ${esc(B)}</th><th class="n">Dif.</th><th>Gana</th><th class="n">Apex A / B</th><th>Por qué (interpretación)</th></tr></thead><tbody>
+      ${r.tabla.map((f) => `<tr><td class="nw">${esc(f.curva)}</td><td class="n">${sv(f["tramo_" + A], 3)}</td><td class="n">${sv(f["tramo_" + B], 3)}</td>
+        <td class="n">${f.dif_ms > 0 ? "+" : f.dif_ms < 0 ? "−" : ""}${seg(f.dif_ms)}</td><td class="nw">${f.gana === "empate" ? '<span class="mute">empate</span>' : `<strong>${esc(f.gana)}</strong>`}</td>
         <td class="n">${f["apex_" + A] === undefined || f["apex_" + A] === null ? "" : num(f["apex_" + A], 1) + " / " + num(f["apex_" + B], 1)}</td><td>${esc(f.razon)}</td></tr>`).join("")}
-    </tbody></table></div>`;
+    </tbody></table></div></details>`;
+
   const marcas = marcasCurvas(r.curvas_trazado);
   const xmax = Math.max(...r.traza_a.dn);
-  grafico(document.getElementById("g-v"), { xmax, marcas, series: [
+  const curvaEn = (x) => { let c = null; for (const k of r.curvas_trazado || []) if (Math.abs(k.apex_m - x) < 25) c = k; return c ? ` · cerca de C${c.n}` : ""; };
+  const elems = [];
+  const alCursor = (x) => elems.forEach((el) => el && el._cursor && el._cursor(x));
+  const textoV = (x) => `<b>${Math.round(x)} m</b>${curvaEn(x)}<br><i class="sw" style="background:var(--a)"></i>${num(valorEn(r.traza_a.dn, r.traza_a.speed, x), 1)}
+    · <i class="sw" style="background:var(--b)"></i>${num(valorEn(r.traza_b.dn, r.traza_b.speed, x), 1)} km/h`;
+  const textoD = (x) => { const d = valorEn(r.delta.dn, r.delta.s, x); return `<b>${Math.round(x)} m</b> · ${d > 0 ? esc(A) + " adelante" : d < 0 ? esc(B) + " adelante" : "iguales"} por ${num(Math.abs(d), 3)} s`; };
+  const gv = document.getElementById("g-v"), gd = document.getElementById("g-d"), gm = document.getElementById("g-m");
+  elems.push(gv, gd, gm);
+  grafico(gv, { xmax, marcas, alCursor, textoCursor: textoV, series: [
     { x: r.traza_a.dn, y: r.traza_a.speed, color: "var(--a)" }, { x: r.traza_b.dn, y: r.traza_b.speed, color: "var(--b)" }] });
-  grafico(document.getElementById("g-d"), { xmax, marcas, cero: true, unidad: " s", series: [{ x: r.delta.dn, y: r.delta.s, color: "var(--b)" }] });
+  grafico(gd, { xmax, marcas, cero: true, unidad: " s", alCursor, textoCursor: textoD, series: [{ x: r.delta.dn, y: r.delta.s, color: "var(--b)" }] });
+  if (gm) mapaPista(gm, { mx: r.mapa.x, my: r.mapa.y, dn: r.traza_a.dn, mejor: quienVaMejor(r.traza_a.dn, r.delta),
+    curvas: r.curvas_trazado || [], colorA: "var(--a)", colorB: "var(--b)", alCursor });
 }
 
 // ── Equipo (solo administradores) ─────────────────────────────────────
