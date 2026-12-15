@@ -190,6 +190,15 @@ code{font-size:14px;background:var(--soft);padding:1px 5px;border-radius:4px}
 .guardar-fila input{flex:1 1 14rem;width:auto}
 a.campo-ver.editable{display:block;color:inherit;text-decoration:none}
 a.campo-ver.editable b::after{content:" ›";color:var(--mute);font-weight:400}
+/* Bitácoras de una tanda */
+.bits{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.bit{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.bit>button.sec{text-align:left;justify-content:flex-start;white-space:normal}
+#bit-form{margin-top:12px}
+#f-bit .lbl{display:block;font-weight:600;font-size:14px;margin-bottom:4px;padding:0}
+.bit button.link{color:var(--mute,#5b6478);font-size:14px;text-decoration:underline;min-height:40px}
+.bit-t{display:flex;gap:8px;align-items:center;font-weight:400;min-height:40px}
+.bit-t input{width:22px;min-height:22px;height:22px;flex:none}
 .barra-b{display:grid;grid-template-columns:4.4rem 1fr auto;align-items:center;gap:8px;margin-top:6px;max-width:28rem}
 .barra-b>span{font-weight:600;font-size:15px}
 .barra-b .seg{max-width:none}

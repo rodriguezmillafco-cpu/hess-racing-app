@@ -527,6 +527,8 @@ async function vistaSubir() {
 }
 
 // ── Una tanda ─────────────────────────────────────────────────────────
+// Subir bitácoras desde la app: listo y probado, pero en pausa (Francisco, 15 Dic). Con false la pantalla queda como antes.
+const SUBIR_BITACORAS = false;
 async function vistaTanda(id) {
   pintar('<p class="cargando">Cargando…</p>');
   const { data: t, error: e } = await sb.from("tandas").select("*, pilotos(nombre, nombre_corto, chasis, motor, categoria)").eq("id", id).maybeSingle();
@@ -537,7 +539,8 @@ async function vistaTanda(id) {
   const disp = a.disponible_s || {};
   const motorR = a.motor || {};
   const p = t.pilotos || {};
-  const { data: bits } = await sb.from("bitacoras").select("id,titulo,tipo,fecha,html_path").contains("tandas", [id]);
+  const { data: bits } = await sb.from("bitacoras").select("id,titulo,tipo,fecha,html_path,tandas").contains("tandas", [id]);
+  const admin = SUBIR_BITACORAS && estado.miembro.rol === "admin";
   pintar(`<p><a href="#/tandas">← Tandas</a></p>
     <div class="entre"><div><h1>${esc(p.nombre_corto)} · ${esc(t.archivo)}</h1>
       <p class="mute">${esc(fechaLarga(t.fecha))} · ${esc(t.hora_inicio || "")} · ${esc(t.trazado)} ${esc(t.circuito)}${p.chasis || p.motor ? " · " + esc([p.chasis, p.motor].filter(Boolean).join(", ")) : ""}</p></div>
@@ -548,7 +551,11 @@ async function vistaTanda(id) {
       <div class="fig"><div class="num">${t.mejor_vuelta_s && t.ideal_s ? num(t.mejor_vuelta_s - t.ideal_s, 3) + " s" : "—"}</div><span>tiempo disponible</span></div>
       <div class="fig"><div class="num">${num(motorR.v_max_kmh, 1)}</div><span>velocidad máxima (km/h)</span></div>
     </div>
-    ${bits && bits.length ? `<h2>Bitácoras</h2><div class="fila">${bits.map((b) => `<button class="sec" type="button" data-bit="${esc(b.html_path)}">${esc(b.titulo)}</button>`).join("")}</div><div id="bitacora"></div>` : ""}
+    ${(bits && bits.length) || admin ? `<h2>Bitácoras</h2>
+      ${bits && bits.length ? `<div class="bits">${bits.map((b) => `<div class="bit"><button class="sec" type="button" data-bit="${esc(b.html_path)}"><span class="chip">${b.tipo === "versus" ? "Versus" : "Bitácora"}</span> ${esc(b.titulo)}</button>
+        ${admin ? `<button class="link" type="button" data-borrar-bit="${esc(b.id)}">Borrar</button>` : ""}</div>`).join("")}</div>` : '<p class="mute">Todavía no hay bitácoras de esta tanda.</p>'}
+      ${admin ? '<div id="bit-form"><button class="sec" type="button" id="bit-abrir">+ Subir bitácora</button></div>' : ""}
+      <div id="bitacora"></div>` : ""}
     <h2>Setup de la tanda</h2>
     ${puedeEditar() ? "" : avisoSoloVer("el setup de esta tanda")}
     <form id="f-setup" class="tarjeta suave"><fieldset class="sin-marco" ${puedeEditar() ? "" : "disabled"}><div class="campos">
@@ -604,6 +611,68 @@ async function vistaTanda(id) {
     const { error: er } = await sb.from("tandas").delete().eq("id", id);
     if (er) aviso(er.message); else { aviso("Tanda borrada"); location.hash = "#/tandas"; }
   };
+  // Subir una bitácora (archivo HTML que escribe Claude) y dejarla en las tandas que analiza. Solo administradores.
+  const $ab = document.getElementById("bit-abrir");
+  if ($ab) $ab.onclick = async () => {
+    const { data: delDia } = await sb.from("tandas").select("id,fecha,hora_inicio,archivo,piloto_id,pilotos(nombre_corto)").eq("fecha", t.fecha);
+    const tandasDia = (delDia || [t]).map((x) => ({ ...x, en: instanteTanda(x.fecha, x.hora_inicio) })).sort((a, b) => (a.pilotos?.nombre_corto || "").localeCompare(b.pilotos?.nombre_corto || "") || a.en - b.en);
+    const marcar = (tipo) => document.querySelectorAll("[data-bit-t]").forEach((c) => {
+      const x = tandasDia.find((y) => y.id === c.value);
+      c.checked = x.id === id || (tipo === "versus" ? true : x.piloto_id === t.piloto_id);
+    });
+    document.getElementById("bit-form").innerHTML = `<form id="f-bit" class="tarjeta suave"><h3>Subir bitácora</h3>
+      <p class="mute" style="margin-top:0">El archivo que te pasa Claude (termina en .html). Queda en las tandas que marques y lo ve todo el equipo.</p>
+      <label for="bit-archivo">Archivo</label><input id="bit-archivo" type="file" accept=".html,.htm,text/html" required>
+      <span class="lbl" id="bit-tipo-l" style="margin-top:10px">Tipo</span>
+      <div class="seg seg-txt" role="group" aria-labelledby="bit-tipo-l" id="bit-tipo"><button type="button" data-tipo="piloto" aria-pressed="true">Bitácora del piloto</button><button type="button" data-tipo="versus" aria-pressed="false">Versus</button></div>
+      <label for="bit-titulo" style="margin-top:10px">Título</label><input id="bit-titulo" required maxlength="120" placeholder="ej. Analisis F. Rodriguez T-4 KLP 12 Dic">
+      <fieldset class="sin-marco" style="margin-top:10px"><legend class="lbl">Tandas de ese día donde aparece</legend>
+        ${tandasDia.map((x) => `<label class="bit-t"><input type="checkbox" data-bit-t value="${esc(x.id)}"> ${esc(x.pilotos?.nombre_corto || "—")} · ${esc(x.archivo)} · ${esc(x.en ? horaCorta(x.en.toISOString()) : x.hora_inicio || "")}</label>`).join("")}</fieldset>
+      <p class="fila" style="margin-top:12px"><button type="submit" id="bit-subir">Subir bitácora</button><button class="sec" type="button" id="bit-cancelar">Cancelar</button></p></form>`;
+    let tipo = "piloto";
+    const ponerTipo = (v) => { tipo = v; document.querySelectorAll("#bit-tipo [data-tipo]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tipo === v))); marcar(v); };
+    marcar(tipo);
+    document.getElementById("bit-tipo").onclick = (e) => { const b = e.target.closest("[data-tipo]"); if (b) ponerTipo(b.dataset.tipo); };
+    document.getElementById("bit-cancelar").onclick = () => vistaTanda(id);
+    // El título sale del <title> del archivo; si dice "Versus", el tipo también.
+    document.getElementById("bit-archivo").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const m = (await file.text()).match(/<title[^>]*>([^<]*)<\/title>/i);
+      const tit = (m ? m[1] : file.name.replace(/\.html?$/i, "")).replace(/\s+/g, " ").trim();
+      document.getElementById("bit-titulo").value = tit;
+      ponerTipo(/versus/i.test(tit) ? "versus" : "piloto");
+    };
+    document.getElementById("f-bit").onsubmit = async (e) => {
+      e.preventDefault();
+      const file = document.getElementById("bit-archivo").files[0], titulo = document.getElementById("bit-titulo").value.trim();
+      const ids = [...document.querySelectorAll("[data-bit-t]:checked")].map((c) => c.value);
+      if (!file || !titulo) return;
+      if (!/\.html?$/i.test(file.name)) { aviso("El archivo tiene que terminar en .html"); return; }
+      if (!ids.length) { aviso("Marca al menos una tanda"); return; }
+      const $s = document.getElementById("bit-subir");
+      $s.disabled = true; $s.textContent = "Subiendo…";
+      const path = `${t.fecha}/${crypto.randomUUID()}-${file.name.replace(/[^\w.-]/g, "_")}`;
+      const up = await sb.storage.from("bitacoras").upload(path, file, { contentType: "text/html; charset=utf-8", upsert: false });
+      let er = up.error;
+      if (!er) {
+        ({ error: er } = await sb.from("bitacoras").insert({ tipo, titulo, fecha: t.fecha, tandas: ids, html_path: path }));
+        if (er) await sb.storage.from("bitacoras").remove([path]);
+      }
+      if (er) { $s.disabled = false; $s.textContent = "Subir bitácora"; aviso(esRed(er) ? "Sin señal: súbela cuando vuelva la señal" : er.message); return; }
+      aviso("Bitácora subida");
+      vistaTanda(id);
+    };
+  };
+  $vista.querySelectorAll("[data-borrar-bit]").forEach((b) => b.onclick = async () => {
+    if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Toca de nuevo para borrar"; return; }
+    const bit = bits.find((x) => x.id === b.dataset.borrarBit);
+    const { error: er } = await sb.from("bitacoras").delete().eq("id", bit.id);
+    if (er) { aviso(er.message); return; }
+    await sb.storage.from("bitacoras").remove([bit.html_path]);
+    aviso("Bitácora borrada");
+    vistaTanda(id);
+  });
   $vista.querySelectorAll("[data-bit]").forEach((b) => b.onclick = async () => {
     const { data, error: er } = await sb.storage.from("bitacoras").download(b.dataset.bit);
     if (er) { aviso(er.message); return; }
@@ -1325,8 +1394,8 @@ const BARRA = ["Apretada", "Suelta"];
 const alturaCinco = (chasis) => /kart\s*republic|\bkr\s*\d|\bkr\b|ma(?:t)?ch\s*-?\s*1/i.test(chasis || "");
 const SECCIONES_FICHA = [
   ["Chasis", [["chasis", "Marca y modelo", "texto", { ph: "ej. Kart Republic KR2" }], ["kart_numero", "Kart N°", "texto"], ["chasis_anio", "Año", "texto"]]],
-  ["Tren delantero", [["trocha_del", "Trocha delantera", "pos5"], ["caster", "Excéntrica (cáster)", "lista", { opciones: CASTER }], ["camber_izq", "Cámber izquierdo", "mm", { paso: 1 }],
-    ["camber_der", "Cámber derecho", "mm", { paso: 1 }], ["excentrica", "Excéntrica (anotado antes)", "texto", { oculto: true }], ["convergencia", "Convergencia", "mm"],
+  ["Tren delantero", [["trocha_del", "Trocha delantera", "pos5"], ["caster", "Excéntrica (cáster)", "lista", { opciones: CASTER }], ["camber", "Cámber", "mm", { paso: 1 }],
+    ["camber_izq", "Cámber izq. (anotado antes)", "mm", { paso: 1, oculto: true }], ["camber_der", "Cámber der. (anotado antes)", "mm", { paso: 1, oculto: true }], ["excentrica", "Excéntrica (anotado antes)", "texto", { oculto: true }], ["convergencia", "Convergencia", "mm"],
     ["altura_del", "Altura delantera", "lista", { opciones: (f) => (alturaCinco(f.chasis) ? ALTURA5 : ALTURA3), nota5: true }], ["barra_del", "Barra delantera", "texto"],
     ["masas_del", "Masas delanteras", "lista", { opciones: MASAS }]]],
   ["Tren trasero", [["trocha_tras", "Trocha trasera", "cm", { paso: 0.5, ph: "ej. 139,0" }], ["eje", "Eje", "lista", { opciones: EJE }], ["largo_masas", "Masas traseras", "lista", { opciones: MASAS }], ["altura_tras", "Altura trasera", "lista", { opciones: ALTURA3 }]]],
@@ -1485,12 +1554,11 @@ async function vistaFicha(pilotoId, pestana, abrir) {
     if (t === "ruedas") return `<div class="ruedas-ver">${RUEDAS.map(([c, ab]) => `<span><small>${ab}</small> ${esc(mostrarCampo(c, ficha[c]))}</span>`).join("")}</div>`;
     return `<b>${esc(mostrarCampo(k, ficha[k]))}</b>`;
   };
-  const totalCamber = ficha.camber_izq != null && ficha.camber_der != null ? `<div class="campo-ver"><span>Cámber total</span><b>${esc(mostrarCampo("camber_izq", +ficha.camber_izq + +ficha.camber_der))}</b></div>` : "";
   pintar(`${cabeza}
     <p class="mute">${ult ? `Setup actual · cambiado ${esc(cuandoCorto(ult.en))} por ${quien(ult)}` : "Todavía no se ha anotado nada. Lo que se anote queda guardado hasta que alguien lo cambie."}</p>
     ${puedeEditar() ? `<p class="fila"><a class="boton" href="${base}/cambiar">Cambiar setup</a></p><p class="mute" style="margin-top:-4px">O toca un dato para cambiar solo ese.</p>` : avisoSoloVer("el setup")}
     ${SECCIONES_FICHA.map(([s, cs]) => `<h2>${esc(s)}</h2><div class="campos-ver">${cs.filter(seMuestra(ficha)).map(([k, l, t]) =>
-      `<${puedeEditar() ? `a href="${base}/cambiar/${k}"` : "div"} class="campo-ver${t === "nota" || t === "ruedas" ? " ancho" : ""}${puedeEditar() ? " editable" : ""}"><span>${esc(l)}</span>${t === "nota" ? `<p>${esc(ficha.notas || "—")}</p>` : valorHtml(k, t)}</${puedeEditar() ? "a" : "div"}>${k === "camber_der" ? totalCamber : ""}`).join("")}</div>`).join("")}
+      `<${puedeEditar() ? `a href="${base}/cambiar/${k}"` : "div"} class="campo-ver${t === "nota" || t === "ruedas" ? " ancho" : ""}${puedeEditar() ? " editable" : ""}"><span>${esc(l)}</span>${t === "nota" ? `<p>${esc(ficha.notas || "—")}</p>` : valorHtml(k, t)}</${puedeEditar() ? "a" : "div"}>`).join("")}</div>`).join("")}
     <h2>Historial</h2>
     ${cambios.length ? `<ul class="hist">${[...cambios].reverse().map((c) => `<li><b>${esc(cuandoCorto(c.en))} · ${quien(c)}</b>
       ${c.origen === "tanda" ? `<span class="chip">Desde la tanda ${esc(c.detalle || "")}</span>` : c.origen === "guardado" ? `<span class="chip">Cargó “${esc(c.detalle || "")}”</span>` : ""}
@@ -1559,7 +1627,7 @@ function fichaCambiar(p, ficha, base, ctx = {}) {
     return `<label for="${id}">${esc(l)}${unidad ? ` <span class="mute">(${unidad})</span>` : ""}</label>${input}`;
   };
   const NOTA_CAMPO = {
-    camber_der: "Cámber en mm por lado. En el Sniper cada línea son 2 mm y el punto del medio, 1 mm.",
+    camber: "Un solo valor, igual en los dos lados. En el Sniper cada línea son 2 mm y el punto del medio, 1 mm.",
     vueltas_aire: "Vueltas abiertas desde cerrado del todo, de a ¼.",
   };
   const valorFila = (k, t, n) => (t === "ruedas" ? (RUEDAS.some(([c]) => n[c] != null) ? RUEDAS.map(([c, ab]) => `${ab} ${mostrarCampo(c, n[c])}`).join(" · ") : "—")
