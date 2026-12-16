@@ -411,13 +411,16 @@ async function vistaSubir() {
   alProgresar = (t) => { $prog.textContent = t; };
   motor("iniciar").catch(() => {});
 
+  let guardando = false;
+  // ✕ para sacar de la lista un archivo agregado por error (antes de guardarlo).
+  const x = (it, i) => (guardando ? "" : `<button type="button" class="x-quitar" data-quitar="${i}" aria-label="Quitar ${esc(it.nombre)} de la lista" title="Quitar de la lista">✕</button>`);
   const tarjeta = (it, i) => {
     const r = it.res;
-    if (it.estado === "analizando") return `<div class="tarjeta"><h3>${esc(it.nombre)}</h3><p class="mute">Analizando…</p></div>`;
-    if (it.estado === "error") return `<div class="tarjeta"><h3>${esc(it.nombre)}</h3>${error(it.error)}</div>`;
+    if (it.estado === "analizando") return `<div class="tarjeta con-x">${x(it, i)}<h3>${esc(it.nombre)}</h3><p class="mute">Analizando…</p></div>`;
+    if (it.estado === "error") return `<div class="tarjeta con-x">${x(it, i)}<h3>${esc(it.nombre)}</h3>${error(it.error)}</div>`;
     if (it.estado === "subida") return `<div class="tarjeta suave"><h3>${esc(it.nombre)} <span class="chip ok">Guardada</span></h3><a href="#/tanda/${esc(it.id)}">Ver la tanda</a></div>`;
     const sugerido = ps.find((p) => p.nombre_logger && p.nombre_logger.toLowerCase() === String(r.meta.racer).toLowerCase());
-    return `<div class="tarjeta" data-i="${i}">
+    return `<div class="tarjeta con-x" data-i="${i}">${x(it, i)}
       <div class="entre"><h3>${esc(it.nombre)} · ${esc(r.meta.fecha_iso ? fechaLarga(r.meta.fecha_iso) : r.meta.fecha)} · ${esc(r.meta.hora)}</h3>
         <span class="t num" style="font-size:24px">${esc(r.mejor ? r.mejor.tiempo : "—")} <small class="mute">${esc(r.mejor ? r.mejor.etiqueta : "")}</small></span></div>
       <p class="mute">${esc(r.meta.trazado)} ${esc(r.meta.circuito)} · ${r.vueltas.length} vueltas · ideal ${esc(r.ideal.tiempo)} · el MyChron dice “${esc(r.meta.racer)}”</p>
@@ -465,6 +468,13 @@ async function vistaSubir() {
     }
   };
   $items.onclick = (e) => {
+    const q = e.target.closest("[data-quitar]");
+    if (q) {
+      const [it] = items.splice(+q.dataset.quitar, 1);
+      if (it) { it.quitado = true; aviso(`${it.nombre} se quitó de la lista`); }
+      repintar();
+      return;
+    }
     const i = e.target.dataset.copiar;
     if (i === undefined) return;
     const prev = items[i - 1], it = items[i];
@@ -481,6 +491,7 @@ async function vistaSubir() {
       try {
         it.texto = await f.text();
         it.res = await motor("analizar", { texto: it.texto, nombre: f.name });
+        if (it.quitado) continue;   // lo sacaron de la lista mientras se analizaba
         const m = it.res.meta;
         const { data: dup } = await sb.from("tandas").select("id").eq("archivo", f.name).eq("fecha", m.fecha_iso || hoyIso()).eq("hora_inicio", m.hora || "").limit(1);
         it.dup = !!(dup && dup.length);
@@ -506,6 +517,7 @@ async function vistaSubir() {
     const sinPiloto = listos.filter((it) => !it.setup.piloto_id);
     if (sinPiloto.length) { aviso("Elige el piloto de " + sinPiloto.map((it) => it.nombre).join(", ")); return; }
     e.target.disabled = true;
+    guardando = true; repintar();
     for (const it of listos) {
       $prog.textContent = `Guardando ${it.nombre}…`;
       try {
@@ -542,6 +554,7 @@ async function vistaSubir() {
     }
     $prog.textContent = "";
     e.target.disabled = false;
+    guardando = false; repintar();
     aviso("Tandas guardadas");
   };
 }
@@ -1464,8 +1477,8 @@ const BARRA = ["Apretada", "Suelta"];
 const alturaCinco = (chasis) => /kart\s*republic|\bkr\s*\d|\bkr\b|ma(?:t)?ch\s*-?\s*1/i.test(chasis || "");
 const SECCIONES_FICHA = [
   ["Chasis", [["chasis", "Marca y modelo", "texto", { ph: "ej. Kart Republic KR2" }], ["kart_numero", "Kart N°", "texto"], ["chasis_anio", "Año", "texto"]]],
-  ["Tren delantero", [["trocha_del", "Trocha delantera", "pos5"], ["caster", "Excéntrica (cáster)", "lista", { opciones: CASTER }], ["camber", "Cámber", "mm", { paso: 1 }],
-    ["camber_izq", "Cámber izq. (anotado antes)", "mm", { paso: 1, oculto: true }], ["camber_der", "Cámber der. (anotado antes)", "mm", { paso: 1, oculto: true }], ["excentrica", "Excéntrica (anotado antes)", "texto", { oculto: true }], ["convergencia", "Convergencia", "mm"],
+  ["Tren delantero", [["trocha_del", "Trocha delantera", "pos5"], ["caster", "Excéntrica (cáster)", "lista", { opciones: CASTER, conNota: "excentrica" }], ["camber", "Cámber", "mm", { paso: 1 }],
+    ["camber_izq", "Cámber izq. (anotado antes)", "mm", { paso: 1, oculto: true }], ["camber_der", "Cámber der. (anotado antes)", "mm", { paso: 1, oculto: true }], ["excentrica", "Nota de la excéntrica", "texto", { dentroDe: "caster" }], ["convergencia", "Convergencia", "mm"],
     ["altura_del", "Altura delantera", "lista", { opciones: (f) => (alturaCinco(f.chasis) ? ALTURA5 : ALTURA3), nota5: true }], ["barra_del", "Barra delantera", "texto"],
     ["masas_del", "Masas delanteras", "lista", { opciones: MASAS }]]],
   ["Tren trasero", [["trocha_tras", "Trocha trasera", "cm", { paso: 0.5, ph: "ej. 139,0" }], ["eje", "Eje", "lista", { opciones: EJE }], ["largo_masas", "Masas traseras", "lista", { opciones: MASAS }], ["altura_tras", "Altura trasera", "lista", { opciones: ALTURA3 }]]],
@@ -1479,7 +1492,8 @@ const SECCIONES_FICHA = [
 ];
 const CAMPOS_FICHA = SECCIONES_FICHA.flatMap(([, cs]) => cs);
 // Un campo oculto (ej. la excéntrica escrita a mano, reemplazada por los botones del cáster) solo se muestra si tiene algo anotado.
-const seMuestra = (f) => ([k, , , o]) => !o?.oculto || (f[k] != null && f[k] !== "");
+// Un campo "dentroDe" otro (la nota de la excéntrica) se anota y se ve dentro de ese otro, no en una fila propia.
+const seMuestra = (f) => ([k, , , o]) => !o?.dentroDe && (!o?.oculto || (f[k] != null && f[k] !== ""));
 const CLAVES_FICHA = CAMPOS_FICHA.flatMap(([k, , t]) => (t === "ruedas" ? RUEDAS.map((r) => r[0]) : [k]));
 const ETIQ_FICHA = Object.fromEntries([...CAMPOS_FICHA.map(([k, l]) => [k, l]), ...RUEDAS.map(([c, ab]) => [c, "Presión " + ab])]);
 const OPC_FICHA = Object.fromEntries(CAMPOS_FICHA.map(([k, , , o]) => [k, o || {}]));
@@ -1622,7 +1636,8 @@ async function vistaFicha(pilotoId, pestana, abrir) {
 
   const valorHtml = (k, t) => {
     if (t === "ruedas") return `<div class="ruedas-ver">${RUEDAS.map(([c, ab]) => `<span><small>${ab}</small> ${esc(mostrarCampo(c, ficha[c]))}</span>`).join("")}</div>`;
-    return `<b>${esc(mostrarCampo(k, ficha[k]))}</b>`;
+    const nota = OPC_FICHA[k]?.conNota && ficha[OPC_FICHA[k].conNota];
+    return `<b>${esc(mostrarCampo(k, ficha[k]))}</b>${nota ? `<small class="nota-campo">${esc(nota)}</small>` : ""}`;
   };
   pintar(`${cabeza}
     <p class="mute">${ult ? `Setup actual · cambiado ${esc(cuandoCorto(ult.en))} por ${quien(ult)}` : "Todavía no se ha anotado nada. Lo que se anote queda guardado hasta que alguien lo cambie."}</p>
@@ -1679,7 +1694,10 @@ function fichaCambiar(p, ficha, base, ctx = {}) {
     const v = inicio[k];
     const id = "f-" + k;
     if (t === "barras") return `<span class="lbl" id="${id}">${esc(l)}</span><div data-barras="${k}">${barrasHtml(v)}</div>`;
-    if (t === "lista") return `<span class="lbl" id="${id}">${esc(l)}</span><div data-lista="${k}">${botonesLista(k, v, opcionesDe(o, inicio), o)}</div>`;
+    if (t === "lista") return `<span class="lbl" id="${id}">${esc(l)}</span><div data-lista="${k}">${botonesLista(k, v, opcionesDe(o, inicio), o)}</div>${o.conNota ? `
+      <label for="f-${o.conNota}" style="margin-top:12px">Nota <span class="mute">(opcional)</span></label>
+      <input id="f-${o.conNota}" data-f="${o.conNota}" type="text" value="${esc(inicio[o.conNota] ?? "")}" placeholder="ej. 3 líneas de avance hacia arriba">
+      <p class="mute" style="margin:6px 0 0;font-size:14px">Para las marcas que se anotan distinto. Se guarda junto a la posición.</p>` : ""}`;
     if (t === "pos5") {
       return `<span class="lbl" id="${id}">${esc(l)}</span><div class="seg" role="group" aria-labelledby="${id}" data-seg="${k}">
         ${[1, 2, 3, 4, 5].map((x) => `<button type="button" data-v="${x}" aria-pressed="${igual(v, x)}">${x}</button>`).join("")}</div>
@@ -1700,9 +1718,10 @@ function fichaCambiar(p, ficha, base, ctx = {}) {
     camber: "Un solo valor, igual en los dos lados. En el Sniper cada línea son 2 mm y el punto del medio, 1 mm.",
     vueltas_aire: "Vueltas abiertas desde cerrado del todo, de a ¼.",
   };
-  const valorFila = (k, t, n) => (t === "ruedas" ? (RUEDAS.some(([c]) => n[c] != null) ? RUEDAS.map(([c, ab]) => `${ab} ${mostrarCampo(c, n[c])}`).join(" · ") : "—")
+  const conNota = (k, n, txt) => { const c = OPC_FICHA[k]?.conNota; return c && n[c] ? `${txt === "—" ? "" : txt + " · "}${n[c]}` : txt; };
+  const valorFila = (k, t, n) => conNota(k, n, t === "ruedas" ? (RUEDAS.some(([c]) => n[c] != null) ? RUEDAS.map(([c, ab]) => `${ab} ${mostrarCampo(c, n[c])}`).join(" · ") : "—")
     : t === "nota" ? (n[k] ? String(n[k]).slice(0, 40) + (String(n[k]).length > 40 ? "…" : "") : "—") : mostrarCampo(k, n[k]));
-  const cambio = (k, t, n) => (t === "ruedas" ? RUEDAS.some(([c]) => !igual(ficha[c], n[c])) : !igual(ficha[k], n[k]));
+  const cambio = (k, t, n) => (t === "ruedas" ? RUEDAS.some(([c]) => !igual(ficha[c], n[c])) : !igual(ficha[k], n[k]) || (OPC_FICHA[k]?.conNota ? !igual(ficha[OPC_FICHA[k].conNota] ?? null, n[OPC_FICHA[k].conNota] ?? null) : false));
   const armar = (abrir) => {
     elegidos = {};
     f.innerHTML = `${SECCIONES_FICHA.map(([sec, cs]) => `<h2>${esc(sec)}</h2><div class="fcs">${cs.filter(seMuestra(inicio)).map(([k, l, t, o]) =>

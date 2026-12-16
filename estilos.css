@@ -172,10 +172,10 @@ code{font-size:14px;background:var(--soft);padding:1px 5px;border-radius:4px}
 .partir label{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
 .fcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr));gap:0 22px;align-items:start}
 .fc{border-bottom:1px solid var(--line)}
-.fc summary{display:grid;grid-template-columns:minmax(0,1fr) auto 1rem;align-items:center;gap:10px;min-height:48px;padding:6px 2px;cursor:pointer;list-style:none}
+.fc summary{display:grid;grid-template-columns:minmax(7.5em,1fr) minmax(0,auto) 1rem;align-items:center;gap:10px;min-height:48px;padding:6px 2px;cursor:pointer;list-style:none}
 .fc summary::-webkit-details-marker{display:none}
 .fc-l{font-size:15px;color:var(--mute)}
-.fc-v{text-align:right;font-variant-numeric:tabular-nums;line-height:1.2}
+.fc-v{text-align:right;font-variant-numeric:tabular-nums;line-height:1.2;overflow-wrap:anywhere}
 .fc-v small{display:block;font-size:12px;color:var(--mute);font-weight:400}
 .fc .chev{color:var(--mute);transition:transform .15s}
 .fc[open] .chev{transform:rotate(90deg)}
@@ -403,3 +403,9 @@ fieldset.sin-marco:disabled input,fieldset.sin-marco:disabled select,fieldset.si
 .check-linea{display:flex;gap:10px;align-items:center;font-weight:600;min-height:44px}
 .check-linea input{width:22px;height:22px;min-height:22px;flex:none}
 button.link.btn-editar{padding:4px 0;min-height:36px;font-size:14px;text-decoration:underline;color:var(--acc)}
+.campo-ver small.nota-campo{display:block;font-size:14px;color:var(--mute);margin-top:2px;font-weight:400}
+/* ✕ para quitar un archivo de la lista de Subir */
+.tarjeta.con-x{position:relative}
+.con-x>h3,.con-x>.entre{padding-right:46px}
+.x-quitar{position:absolute;top:8px;right:8px;width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;background:var(--soft);color:var(--ink);border:1px solid var(--line);font-size:18px;font-weight:700;line-height:1;display:grid;place-items:center;cursor:pointer}
+.x-quitar:hover{border-color:var(--acc)}
