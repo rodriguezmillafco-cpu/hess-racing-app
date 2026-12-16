@@ -398,3 +398,8 @@ fieldset.sin-marco:disabled input,fieldset.sin-marco:disabled select,fieldset.si
 .pal-cat{color:var(--mute);font-size:15px}
 .pal-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
 .pal-tag{display:inline-block;font:700 12px/1 Barlow,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--n);background:var(--y);border-radius:99px;padding:5px 9px}
+
+/* Casilla con su texto en una línea (Equipo) */
+.check-linea{display:flex;gap:10px;align-items:center;font-weight:600;min-height:44px}
+.check-linea input{width:22px;height:22px;min-height:22px;flex:none}
+button.link.btn-editar{padding:4px 0;min-height:36px;font-size:14px;text-decoration:underline;color:var(--acc)}

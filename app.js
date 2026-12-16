@@ -89,6 +89,26 @@ function pintar(html, ancho = false) {
 }
 // Contraseña: apellido sin tildes ni espacios, en minúsculas, más el número de kart (ej. rodriguez314).
 // Quien no corre (mecánicos, coaches, Enzo) lleva "hess" en vez del número (ej. sotomayorhess).
+// "Francisco Rodríguez" → "F. Rodriguez" (como los títulos de las bitácoras). Usa el apellido si se escribió.
+function nombreCorto(nombre, apellido) {
+  const sinTilde = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const partes = sinTilde(nombre).split(/\s+/).filter(Boolean);
+  const ap = sinTilde(apellido) || (partes.length > 1 ? partes[partes.length - 1] : "");
+  if (!partes.length) return ap;
+  return ap ? `${partes[0][0].toUpperCase()}. ${ap}` : partes[0];
+}
+// Al agregar una persona que corre: si ya está en Pilotos (mismo nombre o nombre corto) se completa; si no, se crea.
+async function guardarPilotoDePersona(d, ps) {
+  const clave = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const ya = ps.find((p) => clave(p.nombre) === clave(d.nombre) || clave(p.nombre_corto) === clave(d.nombre_corto));
+  const datos = Object.fromEntries(Object.entries({ numero: d.numero, categoria: d.categoria, chasis: d.chasis }).filter(([, v]) => v != null));
+  let er;
+  if (ya) ({ error: er } = Object.keys(datos).length ? await sb.from("pilotos").update(datos).eq("id", ya.id) : { error: null });
+  else ({ error: er } = await sb.from("pilotos").insert({ nombre: d.nombre, nombre_corto: d.nombre_corto, motor: "Rotax DD2", ...datos }));
+  estado.pilotos = null; LS.set("pilotos", null);
+  if (er) return er.code === "23505" ? "No quedó en Pilotos: ya existe otro piloto con ese nombre corto." : "No quedó en Pilotos: " + er.message;
+  return ya ? `Ya estaba en Pilotos como ${ya.nombre_corto}${d.numero ? `: se le anotó el N° ${d.numero}` : ""}.` : `También quedó en Pilotos como ${d.nombre_corto}${d.numero ? `, con el N° ${d.numero}` : ""}.`;
+}
 function claveSugerida(apellido, numero) {
   const base = String(apellido || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
   const n = String(numero || "").replace(/\D/g, "");
@@ -921,6 +941,7 @@ async function vistaEquipo() {
   const [{ data: ms, error: e1 }, ps, { data: ks, error: e2 }] = await Promise.all([sb.from("miembros").select("*").order("nombre"), pilotos(),
     sb.from("karts").select("*, pilotos(nombre_corto)").order("numero")]);
   if (e1 || e2) { pintar(error(e1 || e2)); return; }
+  const kartDe = (p) => ks.find((k) => k.piloto_id === p.id && k.activo)?.numero ?? null;   // si en Pilotos no tiene número, el de su kart
   pintar(`<h1>Equipo</h1>
     <h2>Quién puede entrar</h2>
     <div class="scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Activo</th><th>Contraseña</th></tr></thead><tbody>
@@ -935,7 +956,14 @@ async function vistaEquipo() {
       <div class="campo"><label for="m-apellido">Apellido</label><input id="m-apellido" placeholder="Rodríguez"></div>
       <div class="campo"><label for="m-numero">N° de kart (pilotos)</label><input id="m-numero" inputmode="numeric" placeholder="314"></div>
       <div class="campo"><label for="m-clave">Contraseña</label><input id="m-clave" required minlength="6" autocomplete="off"></div>
-    </div><p style="margin-top:12px"><button type="submit">Agregar y dar acceso</button></p>
+    </div>
+    <label class="check-linea" style="margin-top:12px"><input type="checkbox" id="m-corre"> Corre con HESS: agregarlo también a Pilotos</label>
+    <div class="campos" id="m-piloto" hidden style="margin-top:8px">
+      <div class="campo"><label for="m-corto">Nombre corto (títulos)</label><input id="m-corto" placeholder="F. Rodriguez"></div>
+      <div class="campo"><label for="m-cat">Categoría</label><input id="m-cat" placeholder="DD2 Senior"></div>
+      <div class="campo"><label for="m-chasis">Chasis</label><input id="m-chasis" placeholder="Kart Republic KR2"></div>
+    </div>
+    <p style="margin-top:12px"><button type="submit">Agregar y dar acceso</button></p>
     <p class="mute">La contraseña se arma sola: apellido + número de kart (pilotos) o apellido + hess (mecánicos y coaches). Mándasela por WhatsApp.</p></form>
     <h2>Karts</h2>
     <p class="mute">Cada checklist se hace sobre un kart.</p>
@@ -951,8 +979,9 @@ async function vistaEquipo() {
     </div><p style="margin-top:12px"><button type="submit">Agregar kart</button></p></form>
     <h2>Pilotos</h2>
     <div class="scroll"><table><thead><tr><th>Nombre corto</th><th class="n">N°</th><th>Nombre</th><th>Categoría</th><th>Chasis</th><th>Nombre en el MyChron</th></tr></thead><tbody>
-      ${ps.map((p) => `<tr><td>${esc(p.nombre_corto)}</td><td class="n">${esc(p.numero ?? "")}</td><td>${esc(p.nombre)}</td><td>${esc(p.categoria || "")}</td><td>${esc(p.chasis || "")}</td><td>${esc(p.nombre_logger || "")}</td></tr>`).join("")}
+      ${ps.map((p) => `<tr><td>${esc(p.nombre_corto)}<br><button class="link btn-editar" type="button" data-editar-piloto="${esc(p.id)}">Editar</button></td><td class="n">${esc(p.numero ?? kartDe(p) ?? "")}</td><td>${esc(p.nombre)}</td><td>${esc(p.categoria || "")}</td><td>${esc(p.chasis || "")}</td><td>${esc(p.nombre_logger || "")}</td></tr>`).join("")}
     </tbody></table></div>
+    <div id="p-editar"></div>
     <form id="f-piloto" class="tarjeta suave" style="margin-top:12px"><h3>Agregar piloto</h3><div class="campos">
       <div class="campo"><label for="p-nombre">Nombre completo</label><input id="p-nombre" required></div>
       <div class="campo"><label for="p-corto">Nombre corto (títulos)</label><input id="p-corto" placeholder="F. Rodriguez" required></div>
@@ -968,11 +997,18 @@ async function vistaEquipo() {
   });
   const $clave = document.getElementById("m-clave");
   const sugerir = () => { if (!$clave.dataset.tocada) $clave.value = claveSugerida(document.getElementById("m-apellido").value, document.getElementById("m-numero").value); };
-  document.getElementById("m-apellido").oninput = sugerir;
+  const $corto = document.getElementById("m-corto"), $corre = document.getElementById("m-corre");
+  const sugerirCorto = () => { if (!$corto.dataset.tocada) $corto.value = nombreCorto(document.getElementById("m-nombre").value, document.getElementById("m-apellido").value); };
+  document.getElementById("m-apellido").oninput = () => { sugerir(); sugerirCorto(); };
+  document.getElementById("m-nombre").oninput = sugerirCorto;
   document.getElementById("m-numero").oninput = sugerir;
   $clave.oninput = () => ($clave.dataset.tocada = "1");
-  const mostrarClave = (nombre, email, clave) => {
-    document.getElementById("clave-dada").innerHTML = `<div class="tarjeta" style="margin-top:12px"><p><strong>${esc(nombre)}</strong> ya puede entrar.</p>
+  $corto.oninput = () => ($corto.dataset.tocada = "1");
+  const verCorre = () => { document.getElementById("m-piloto").hidden = !$corre.checked; sugerirCorto(); };
+  $corre.onchange = verCorre;
+  document.getElementById("m-rol").onchange = (e) => { $corre.checked = e.target.value === "piloto"; verCorre(); };
+  const mostrarClave = (nombre, email, clave, nota = "") => {
+    document.getElementById("clave-dada").innerHTML = `<div class="tarjeta" style="margin-top:12px"><p><strong>${esc(nombre)}</strong> ya puede entrar.${nota ? " " + esc(nota) : ""}</p>
       <p>Correo: <strong>${esc(email)}</strong><br>Contraseña: <strong class="num">${esc(clave)}</strong></p>
       <p class="mute">Mándasela por WhatsApp.</p></div>`;
   };
@@ -985,8 +1021,14 @@ async function vistaEquipo() {
     if (er && er.code !== "23505") { aviso(er.message); return; }
     const { error: er2 } = await sb.rpc("admin_dar_clave", { p_email: fila.email, p_clave: clave });
     if (er2) { aviso("Se agregó, pero no se pudo crear la contraseña: " + er2.message); return; }
+    let nota = "";
+    if ($corre.checked) {
+      const v = (id) => document.getElementById(id).value.trim() || null;
+      const numero = v("m-numero") ? parseInt(v("m-numero").replace(/\D/g, ""), 10) || null : null;
+      nota = await guardarPilotoDePersona({ nombre: fila.nombre, nombre_corto: v("m-corto") || nombreCorto(fila.nombre, v("m-apellido")), numero, categoria: v("m-cat"), chasis: v("m-chasis") }, ps);
+    }
     await vistaEquipo();
-    mostrarClave(fila.nombre, fila.email, clave);
+    mostrarClave(fila.nombre, fila.email, clave, nota);
   };
   $vista.querySelectorAll("[data-clave]").forEach((b) => b.onclick = async () => {
     const propia = b.dataset.clave === estado.miembro.email;
@@ -1009,6 +1051,34 @@ async function vistaEquipo() {
     const { error: er } = await sb.from("karts").insert({ numero: v("k-numero"), piloto_id: v("k-piloto"), chasis: v("k-chasis"), categoria: v("k-cat") });
     if (er) aviso(er.message); else { LS.set("karts", null); aviso("Kart agregado"); vistaEquipo(); }
   };
+  // Editar un piloto (por ejemplo, anotarle el número de kart) sin crear otro.
+  $vista.querySelectorAll("[data-editar-piloto]").forEach((b) => b.onclick = () => {
+    const p = ps.find((x) => x.id === b.dataset.editarPiloto);
+    const campo = (id, l, v, extra = "") => `<div class="campo"><label for="${id}">${l}</label><input id="${id}" value="${esc(v ?? "")}" ${extra}></div>`;
+    const $ed = document.getElementById("p-editar");
+    $ed.innerHTML = `<form id="f-editar-piloto" class="tarjeta" style="margin-top:12px"><h3>Editar a ${esc(p.nombre_corto)}</h3><div class="campos">
+      ${campo("e-nombre", "Nombre completo", p.nombre, "required")}
+      ${campo("e-corto", "Nombre corto (títulos)", p.nombre_corto, "required")}
+      ${campo("e-numero", "N° de kart", p.numero ?? kartDe(p), 'inputmode="numeric"')}
+      ${campo("e-cat", "Categoría", p.categoria)}
+      ${campo("e-chasis", "Chasis", p.chasis)}
+      ${campo("e-motor", "Motor", p.motor)}
+      ${campo("e-logger", "Nombre que graba su MyChron", p.nombre_logger)}
+    </div><p class="fila" style="margin-top:12px"><button type="submit">Guardar cambios</button><button class="sec" type="button" id="e-cancelar">Cancelar</button></p></form>`;
+    $ed.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById("e-cancelar").onclick = () => ($ed.innerHTML = "");
+    document.getElementById("f-editar-piloto").onsubmit = async (e) => {
+      e.preventDefault();
+      const v = (id) => document.getElementById(id).value.trim() || null;
+      const n = v("e-numero") ? parseInt(v("e-numero").replace(/\D/g, ""), 10) || null : null;
+      const cambios = { nombre: v("e-nombre"), nombre_corto: v("e-corto"), numero: n, categoria: v("e-cat"), chasis: v("e-chasis"), motor: v("e-motor"), nombre_logger: v("e-logger") };
+      const { error: er } = await sb.from("pilotos").update(cambios).eq("id", p.id);
+      if (er) { aviso(er.code === "23505" ? "Ya existe otro piloto con ese nombre corto" : er.message); return; }
+      estado.pilotos = null; LS.set("pilotos", null);
+      aviso(`${cambios.nombre_corto} quedó guardado`);
+      vistaEquipo();
+    };
+  });
   document.getElementById("f-piloto").onsubmit = async (e) => {
     e.preventDefault();
     const v = (id) => document.getElementById(id).value.trim() || null;
@@ -1484,7 +1554,7 @@ async function cargarDatosSetup() {
     conCopia("setupCambios", () => sb.from("setup_cambios").select("*").order("en")),
     conCopia("setupGuardados", () => sb.from("setups_guardados").select("*").order("creado_en", { ascending: false })),
   ]);
-  const ps = (ps0 || []).map((p) => ({ ...p, numero: (karts || []).find((k) => k.piloto_id === p.id)?.numero ?? null }));
+  const ps = (ps0 || []).map((p) => ({ ...p, numero: (karts || []).find((k) => k.piloto_id === p.id)?.numero ?? p.numero ?? null }));
   return { ps, cambios: juntarConCola(cambios, "setup_cambios"), guardados: juntarConCola(guardados, "setups_guardados") };
 }
 const avisoFaltaTabla = () => `<div class="tarjeta suave"><h3>Falta activar el setup en la base de datos</h3>
