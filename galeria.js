@@ -22,7 +22,7 @@ export const GALERIA = {
   "oliveira-794-piano",
   "gf24-avila-curva"
  ],
- "creditos": "Fotos: WeMakeFilms!, Curva 1 Kart, Beto Ruz, Lampito.com, Bocic.com y el equipo.",
+ "creditos": "Fotos: WeMakeFilms!, Curva 1 Kart, Beto Ruz, Lampito.com, Bocic.com, Enpista y el equipo.",
  "capitulos": [
   {
    "id": "sarno",
@@ -210,6 +210,24 @@ export const GALERIA = {
      "Jaime Sancho con el 439 · DD2 Master",
      1280,
      853
+    ],
+    [
+     "oliveira-494-lluvia",
+     "Vinicius Oliveira con el 494, bajo la lluvia",
+     1280,
+     853
+    ],
+    [
+     "sancho-439-recta",
+     "Jaime Sancho con el 439",
+     720,
+     1280
+    ],
+    [
+     "314-pista",
+     "Francisco Rodríguez con el 314 en pista",
+     1600,
+     1066
     ]
    ]
   },
@@ -325,6 +343,30 @@ export const GALERIA = {
      "Francisco Rodríguez con el 314, rumbo a la pista",
      1280,
      853
+    ],
+    [
+     "box-ok1",
+     "Antes de salir, con un kart OK1",
+     800,
+     530
+    ],
+    [
+     "cambio-gomas",
+     "Cambiando gomas en el box",
+     1600,
+     900
+    ],
+    [
+     "festejo-pista",
+     "Festejo junto a la pista",
+     720,
+     1280
+    ],
+    [
+     "avila-antes-salir",
+     "Eduardo Ávila en el kart, antes de salir",
+     1280,
+     720
     ]
    ]
   },
@@ -410,6 +452,24 @@ export const GALERIA = {
      "Selfie del equipo en la época Praga",
      960,
      1280
+    ],
+    [
+     "lucas-325",
+     "Lucas Bacigalupo con el 325",
+     1600,
+     1068
+    ],
+    [
+     "lucas-argentino",
+     "Lucas Bacigalupo, de buzo rojo, en el 5° Campeonato Argentino",
+     960,
+     640
+    ],
+    [
+     "box-polera-hess",
+     "En el box, con la polera de HESS",
+     640,
+     852
     ]
    ]
   }

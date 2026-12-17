@@ -235,7 +235,14 @@ main.ancho{max-width:none;padding:0}
 .placa{width:clamp(108px,17cqw,190px);border-radius:10px;box-shadow:0 0 0 4px var(--n),0 10px 30px rgba(0,0,0,.45);margin-bottom:16px}
 .inicio{container-type:inline-size}
 .hero{position:relative;min-height:clamp(420px,62cqw,640px);display:flex;align-items:flex-end;color:#fff;isolation:isolate;overflow:hidden}
-.hero img:not(.placa){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.hero-fotos{position:absolute;inset:0;z-index:-2;background:var(--n)}
+.hero-fotos img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.2s ease}
+.hero-fotos img.ver{opacity:1}
+.hero::after{pointer-events:none}
+.hero-pie{position:absolute;top:12px;right:12px;z-index:1;display:flex;gap:8px;align-items:center;max-width:calc(100% - 24px)}
+.hero-ley{background:rgba(12,21,48,.62);color:#fff;font-size:13px;line-height:1.3;padding:5px 11px;border-radius:999px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.hero-pausa{flex:none;width:34px;height:34px;min-height:34px;padding:0;border-radius:50%;border:0;background:rgba(12,21,48,.62);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;cursor:pointer}
+@media (prefers-reduced-motion: reduce){.hero-fotos img{transition:none}}
 .hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(12,21,48,.05) 25%,rgba(12,21,48,.55) 60%,rgba(12,21,48,.96))}
 .hero .txt{padding:0 max(20px,env(safe-area-inset-left)) 26px;width:100%;max-width:1240px;margin:0 auto}
 .hero h1{font-size:clamp(44px,9cqw,84px);font-weight:800;color:#fff;margin:0 0 12px}
@@ -285,8 +292,9 @@ main.ancho{max-width:none;padding:0}
 /* Portada en el teléfono: la foto entera arriba (3:2) y el logo, el título y la cuenta regresiva debajo */
 @container (max-width:599px){
   .hero{display:block;min-height:0;background:var(--n)}
-  .hero picture{display:block}
-  .hero img:not(.placa){position:static;display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover}
+  .hero-fotos{position:relative;inset:auto;z-index:auto;aspect-ratio:3/2}
+  .hero-pie{top:8px;right:8px}
+  .hero-ley{font-size:12px;padding:4px 9px}
   .hero::after{display:none}
   .hero .txt{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:14px 16px;padding:24px 20px 22px}
   .hero .txt::before{content:"";position:absolute;left:0;right:0;top:0;height:8px;background:repeating-conic-gradient(var(--y) 0 25%,var(--n) 0 50%) 0 0/8px 8px}

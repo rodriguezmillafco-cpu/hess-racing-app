@@ -2040,12 +2040,49 @@ function cuentaGrandFinal() {
   if (dias > -8) return "<b>Semana de la Grand Final</b> en Las Perdices";
   return "";
 }
+// Portada: van pasando todas las fotos horizontales de la galería (parte con la portada elegida; el resto al azar).
+const fotoChica = () => matchMedia("(max-width:700px)").matches;
+const FOTOS_PORTADA = () => FOTOS.filter((f) => f.k !== GALERIA.portada && f.w >= f.h * 1.2).map((f) => f.k);
+function carruselPortada(hero) {
+  const resto = FOTOS_PORTADA();
+  for (let j = resto.length - 1; j > 0; j--) { const r = Math.floor(Math.random() * (j + 1)); [resto[j], resto[r]] = [resto[r], resto[j]]; }
+  const fotos = [GALERIA.portada, ...resto];
+  let [visible, oculta] = hero.querySelectorAll(".hero-fotos img");
+  const ley = hero.querySelector(".hero-ley"), boton = hero.querySelector(".hero-pausa");
+  let i = 0, ocupado = false;
+  let pausa = matchMedia("(prefers-reduced-motion: reduce)").matches;   // a quien pidió menos movimiento, no le pasan solas
+  const pintarBoton = () => { boton.textContent = pausa ? "▶" : "❚❚"; boton.setAttribute("aria-label", pausa ? "Pasar las fotos" : "Pausar las fotos"); };
+  boton.onclick = () => { pausa = !pausa; pintarBoton(); };
+  pintarBoton();
+  const timer = setInterval(async () => {
+    if (!document.body.contains(hero)) { clearInterval(timer); return; }
+    if (pausa || ocupado || document.hidden) return;
+    ocupado = true;
+    try {
+      for (let intento = 0; intento < 3; intento++) {
+        i = (i + 1) % fotos.length;
+        const k = fotos[i], pre = new Image();
+        pre.src = imgFoto(k, fotoChica());
+        try { await pre.decode(); } catch { continue; }   // si una no carga, sigue con la próxima
+        if (pausa || !document.body.contains(hero)) return;
+        oculta.src = pre.src; oculta.alt = FOTO[k].t; oculta.removeAttribute("aria-hidden");
+        visible.alt = ""; visible.setAttribute("aria-hidden", "true");
+        oculta.classList.add("ver"); visible.classList.remove("ver");
+        [visible, oculta] = [oculta, visible];
+        ley.textContent = FOTO[k].t;
+        return;
+      }
+    } finally { ocupado = false; }
+  }, 5000);
+}
 // equipo = true con sesión de un miembro; si no, el Inicio abierto para cualquiera (sin saludo ni herramientas).
 function vistaInicio(equipo = true) {
   const cuenta = cuentaGrandFinal();
   const acceso = (href, ico, t, sub, prin) => `<a class="acc${prin ? " prin" : ""}" href="${href}"><svg viewBox="0 0 32 32" aria-hidden="true">${ICONOS[ico]}</svg><div><b>${t}</b><span>${sub}</span></div></a>`;
   pintar(`<div class="inicio">
-    <section class="hero">${fotoResp(GALERIA.portada)}
+    <section class="hero">
+      <div class="hero-fotos"><img class="ver" src="${imgFoto(GALERIA.portada, fotoChica())}" alt="${esc(FOTO[GALERIA.portada].t)}" fetchpriority="high"><img alt="" aria-hidden="true"></div>
+      <div class="hero-pie"><span class="hero-ley">${esc(FOTO[GALERIA.portada].t)}</span><button type="button" class="hero-pausa"></button></div>
       <div class="txt"><img class="placa" src="img/logo-placa.png" alt="Logo HESS Racing">
         <h1>HESS Racing</h1>
         ${cuenta ? `<p class="cuenta">${cuenta}</p>` : ""}</div></section>
@@ -2077,6 +2114,7 @@ function vistaInicio(equipo = true) {
   tira.onclick = (e) => { const b = e.target.closest("button[data-i]"); if (b) abrirVisor(destacadas, +b.dataset.i, b); };
   const historia = GALERIA.historia.map((k) => FOTO[k]);
   document.querySelector(".collage").onclick = (e) => { const b = e.target.closest("button[data-h]"); if (b) abrirVisor(historia, +b.dataset.h, b); };
+  carruselPortada(document.querySelector(".hero"));
   if (equipo) checklistsDeHoy();
 }
 // ── Pantalla: Galería ────────────────────────────────────────────────
