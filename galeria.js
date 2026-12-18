@@ -413,7 +413,7 @@ export const GALERIA = {
     ],
     [
      "box-314-praga",
-     "Francisco Rodríguez con el 314 en la época Praga",
+     "Patrik Hájek con el 314 en la época Praga",
      800,
      530
     ],
@@ -470,6 +470,30 @@ export const GALERIA = {
      "En el box, con la polera de HESS",
      640,
      852
+    ],
+    [
+     "f3-19-lluvia",
+     "Héctor Sotomayor con el 19 en la Fórmula Tres, bajo la lluvia",
+     1280,
+     908
+    ],
+    [
+     "f3-19-box",
+     "Héctor Sotomayor en el 19, en el box de la Fórmula Tres",
+     895,
+     1280
+    ],
+    [
+     "314-praga-grilla",
+     "Patrik Hájek con el 314 en la grilla, en la época Praga",
+     966,
+     640
+    ],
+    [
+     "f3-19-grilla",
+     "Héctor Sotomayor con el 19 en la grilla de la Fórmula Tres",
+     1280,
+     903
     ]
    ]
   }

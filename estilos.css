@@ -417,3 +417,7 @@ button.link.btn-editar{padding:4px 0;min-height:36px;font-size:14px;text-decorat
 .con-x>h3,.con-x>.entre{padding-right:46px}
 .x-quitar{position:absolute;top:8px;right:8px;width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;background:var(--soft);color:var(--ink);border:1px solid var(--line);font-size:18px;font-weight:700;line-height:1;display:grid;place-items:center;cursor:pointer}
 .x-quitar:hover{border-color:var(--acc)}
+/* Pie de AutoService en todas las pantallas */
+.powered{display:flex;justify-content:center;align-items:center;gap:6px;padding:18px 16px calc(18px + env(safe-area-inset-bottom));font-size:13px;color:var(--mute);border-top:1px solid var(--line);margin-top:24px}
+.powered img{width:22px;height:22px;display:block}
+.powered b{font-weight:700}
